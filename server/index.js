@@ -13,6 +13,7 @@ import { crudRouter } from './lib/crud.js';
 import coreRoutes, { UPLOAD_DIR } from './routes/core.js';
 import scolariteRoutes, { relancesAutomatiques } from './routes/scolarite.js';
 import biRoutes from './routes/bi.js';
+import ecolesRoutes from './routes/ecoles.js';
 import { seedDatabase } from './seed.js';
 import { runMigrations, genererCalendrier } from './calendrier.js';
 import { serveUploads, nextcloud } from './lib/storage.js';
@@ -52,6 +53,7 @@ app.get('/uploads/:name', serveUploads(UPLOAD_DIR));
 app.use('/api', coreRoutes);
 app.use('/api', scolariteRoutes);
 app.use('/api', biRoutes);
+app.use('/api', ecolesRoutes);
 app.use('/api', crudRouter());
 app.use('/api', (req, res) => res.status(404).json({ error: 'Route inconnue' }));
 

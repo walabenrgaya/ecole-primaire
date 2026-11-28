@@ -24,6 +24,15 @@ Les droits ne dépendent pas seulement du rôle : le serveur vérifie aussi **le
 | Module BI | – | – | – | Finances | **Oui** | **Oui** | Vue comparative |
 | Établissements (SaaS) | – | – | – | – | – | – | **Oui** |
 
+## Inscription d'un nouvel établissement
+
+1. **Demande** (bouton « Inscrire mon établissement » sur la page de connexion, ou « Nouvel établissement » dans la console éditeur) : informations de l'école, responsable de la demande et **tout le personnel** – au moins un administrateur, un directeur, un comptable et un enseignant. Les élèves et les parents ne sont **jamais** déclarés à cette étape : ils sont inscrits ensuite par l'établissement.
+2. **En attente** : l'établissement et ses comptes existent mais sont **inactifs** ; il n'apparaît pas sur la page de connexion et personne ne peut s'y connecter. Le super-administrateur est notifié ; le demandeur reçoit un accusé de réception.
+3. **Validation par le super-administrateur** (console « Établissements », demandes en attente) : il examine le dossier et le personnel, puis :
+   - **valide** : comptes activés, mot de passe temporaire envoyé par e-mail à chaque membre (affiché une seule fois au super-administrateur, téléchargeable en CSV), grille tarifaire par défaut, et l'établissement **apparaît sur la page de connexion** ;
+   - ou **refuse** avec un motif envoyé au demandeur (comptes supprimés, e-mails libérés pour une nouvelle demande).
+4. **Connexion** : l'utilisateur choisit son établissement ; un compte ne peut se connecter qu'à son propre établissement.
+
 ## Règles complémentaires
 
 - **Notes archivées** : les notes d'une année scolaire terminée ne peuvent plus être modifiées.

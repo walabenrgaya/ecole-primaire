@@ -21,9 +21,9 @@ r.get('/health', wrap(async (req, res) => {
   res.json({ ok: true, annee: AN, stockage: nextcloud ? 'nextcloud' : 'local' });
 }));
 
-// Liste publique minimale des établissements actifs (formulaire de pré-inscription)
+// Liste publique des établissements validés (page de connexion, pré-inscription)
 r.get('/public/ecoles', wrap(async (req, res) => {
-  res.json(await all(`SELECT id, name, ville FROM schools WHERE status <> 'suspended' ORDER BY name`));
+  res.json(await all(`SELECT id, name, ville, code FROM schools WHERE status IN ('active', 'trial') ORDER BY name`));
 }));
 
 /* --------------------------- Authentification ------------------------ */
@@ -68,6 +68,13 @@ r.post('/auth/login', wrap(async (req, res) => {
   if (!u.actif) fail(403, 'Ce compte est désactivé. Contactez l\'administration.');
   const { school, enfants } = await loadProfil(u);
   if (school?.status === 'suspended') fail(403, 'Cet établissement est suspendu. Contactez l\'éditeur de la plateforme.');
+  if (school?.status === 'en_attente') fail(403, 'Cet établissement est en attente de validation par l\'éditeur de la plateforme.');
+  if (school?.status === 'refusee') fail(403, 'La demande d\'inscription de cet établissement a été refusée.');
+  // L'établissement choisi sur la page de connexion doit être celui du compte (« plateforme » = super-admin)
+  if (req.body.school_id !== undefined && req.body.school_id !== '') {
+    const choisi = req.body.school_id === 'plateforme' ? null : toId(req.body.school_id);
+    if (choisi !== (u.school_id || null)) fail(401, 'Identifiants invalides pour cet établissement');
+  }
   await pool.query('UPDATE users SET last_login = NOW() WHERE id = $1', [u.id]);
   const p = profil(u, school, enfants);
   const token = jwt.sign({ id: p.id, nom: p.nom, role: p.role, schoolId: p.schoolId, eleveId: p.eleveId }, JWT_SECRET, { expiresIn: '12h' });
@@ -104,47 +111,14 @@ r.get('/saas/schools', auth, only(), wrap(async (req, res) => {
     FROM schools s ORDER BY s.id`, [AN]));
 }));
 
-r.post('/saas/schools', auth, only(), wrap(async (req, res) => {
-  const { name, code, ville, plan, adresse, telephone, emailContact, capacite, adminNom, adminEmail, adminPassword } = req.body;
-  if (!name || !code) fail(400, 'Nom et code de l\'établissement obligatoires');
-  const clean = String(code).toLowerCase().trim().replace(/[^a-z0-9-]/g, '-');
-  if (await one('SELECT id FROM schools WHERE code = $1', [clean])) fail(409, 'Ce code d\'établissement existe déjà');
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    const { rows: [school] } = await client.query(
-      `INSERT INTO schools (name, code, ville, plan, status, adresse, telephone, email_contact, capacite_accueil)
-       VALUES ($1,$2,$3,$4,'trial',$5,$6,$7,$8) RETURNING *`,
-      [name.trim(), clean, ville || null, plan || 'standard', adresse || null, telephone || null, emailContact || null, +capacite || 300]
-    );
-    let admin = null;
-    if (adminEmail) {
-      if (!adminPassword || adminPassword.length < 8) throw Object.assign(new Error('Mot de passe administrateur : 8 caractères minimum'), { status: 400 });
-      const { rows } = await client.query(
-        `INSERT INTO users (school_id, nom, email, hash, role) VALUES ($1,$2,$3,$4,'admin') RETURNING id, nom, email, role`,
-        [school.id, adminNom || `Administration ${name}`, adminEmail.toLowerCase().trim(), await bcrypt.hash(adminPassword, 10)]
-      );
-      admin = rows[0];
-    }
-    await client.query(
-      `INSERT INTO frais (school_id, annee_scolaire, niveau, inscription, scolarite, nb_tranches) VALUES ($1,$2,'Tous',150,1200,3)`,
-      [school.id, AN]
-    );
-    await client.query('COMMIT');
-    await audit(req.u, 'Création établissement', { entite: 'schools', entiteId: school.id, apres: school, schoolId: school.id });
-    res.status(201).json({ school, admin });
-  } catch (e) {
-    await client.query('ROLLBACK');
-    throw e;
-  } finally {
-    client.release();
-  }
-}));
+// Création d'un établissement : voir routes/ecoles.js (demande avec tout le personnel, puis validation par le super-admin)
 
 r.put('/saas/schools/:id', auth, only(), wrap(async (req, res) => {
   const id = toId(req.params.id);
   const avant = await one('SELECT * FROM schools WHERE id = $1', [id]);
   if (!avant) fail(404, 'Établissement introuvable');
+  if (['en_attente', 'refusee'].includes(avant.status)) fail(409, 'Validez ou refusez d\'abord la demande');
+  if (req.body.status !== undefined && !['trial', 'active', 'suspended'].includes(req.body.status)) fail(400, 'Statut invalide');
   const map = { name: 'name', ville: 'ville', status: 'status', plan: 'plan', subscriptionEnd: 'subscription_end', adresse: 'adresse', telephone: 'telephone', emailContact: 'email_contact', capacite: 'capacite_accueil' };
   const sets = [], vals = [id];
   for (const [k, col] of Object.entries(map)) {

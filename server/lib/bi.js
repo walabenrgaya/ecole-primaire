@@ -636,7 +636,8 @@ export function strategie(d, params = {}) {
 
 /* ======================= Vue plateforme (SaaS) ======================= */
 export async function plateforme() {
-  const schools = await all(`SELECT id, name, ville, plan, status FROM schools ORDER BY id`);
+  // Seuls les établissements validés entrent dans la comparaison (pas les demandes en attente ou refusées)
+  const schools = await all(`SELECT id, name, ville, plan, status FROM schools WHERE status IN ('active', 'trial', 'suspended') ORDER BY id`);
   const out = [];
   for (const s of schools) {
     const d = await dataset(s.id);

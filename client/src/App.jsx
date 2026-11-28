@@ -196,7 +196,7 @@ function Shell({ user, path, theme, setTheme, logout, school, setSchool }) {
             <b>{current?.label || 'Accueil'}</b>
           </div>
           <div className="spacer" />
-          {!(isPlatform && !school) && <Notifications />}
+          <Notifications />
           <button className="icon-btn" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} aria-label="Changer de thème">{theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}</button>
           <UserMenu user={user} logout={logout} />
         </header>

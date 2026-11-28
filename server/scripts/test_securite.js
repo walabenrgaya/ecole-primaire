@@ -2,6 +2,8 @@
    TESTS AUTOMATISÉS : authentification, RBAC, isolation multi-écoles,
    règles métier (paiement, suppression contrôlée, immuabilité) et BI.
    Usage : node scripts/test_securite.js [URL_API]   (défaut http://localhost:5000)
+   Attention : à lancer sur une base de test – la section 8 crée des établissements
+   de test (laissés suspendu / refusé) et d'autres sections ajoutent puis suppriment des données.
    ===================================================================== */
 import { ECOLES, MOTS_DE_PASSE, SUPERADMIN, emailDemo } from '../demo-accounts.js';
 
@@ -175,6 +177,35 @@ const absAutre = (await call(tok.admin, 'GET', '/absences?statut=En%20attente%20
 if (absAutre) check('l\'enseignant ne valide pas l\'absence d\'un élève d\'une autre classe', (await call(tok.enseignant, 'POST', `/absences/${absAutre.id}/valider`, { validee: true })).status === 403);
 check('le super-admin ne peut pas encaisser de paiement', (await call(tok.super, 'POST', '/paiements', { eleve_id: elevesA[0].id, montant: 10, mode: 'Espèces' }, { 'x-school-id': '1' })).status === 403);
 check('le super-admin consulte le journal (assistance)', (await call(tok.super, 'GET', '/journal', null, { 'x-school-id': '1' })).status === 200);
+
+console.log('\n8. Inscription d\'un établissement et validation par le super-admin');
+const sfx = Date.now().toString(36);
+const dossier = (nom, roles = ['admin', 'directeur', 'comptable', 'enseignant', 'enseignant']) => ({
+  ecole: { name: `École Test ${nom} ${sfx}`, ville: 'Monastir', plan: 'standard', capacite: 200 },
+  demandeur: { nom: 'Responsable Test', email: `demandeur.${nom}.${sfx}@exemple-demo.tn` },
+  personnel: roles.map((role, i) => ({ role, nom: `Personne ${role} ${i}`, email: `${role}${i}.${nom}.${sfx}@exemple-demo.tn`, specialite: role === 'enseignant' ? 'Généraliste' : '' }))
+});
+check('demande refusée sans enseignant', (await call(tok.super, 'POST', '/saas/schools', dossier('a', ['admin', 'directeur', 'comptable']))).status === 400);
+check('demande refusée si des élèves sont déclarés', (await call(tok.super, 'POST', '/saas/schools', dossier('b', ['admin', 'directeur', 'comptable', 'enseignant', 'eleve']))).status === 400);
+const pub = await call(null, 'POST', '/public/ecoles/demande', dossier('pub'));
+check('demande publique complète enregistrée (en attente)', pub.status === 201 && pub.data.statut === 'en_attente', JSON.stringify(pub.data));
+const listeAvant = (await call(null, 'GET', '/public/ecoles')).data;
+check('l\'établissement en attente n\'apparaît pas sur la page de connexion', !listeAvant.some(s => s.code === pub.data.reference));
+const enAttente = (await call(tok.super, 'GET', '/saas/schools')).data.find(s => s.code === pub.data.reference);
+check('le super-admin voit la demande et le personnel déclaré', enAttente?.status === 'en_attente' && (await call(tok.super, 'GET', `/saas/schools/${enAttente.id}/personnel`)).data.length === 5);
+check('un administrateur d\'école ne peut pas valider', (await call(tok.admin, 'POST', `/saas/schools/${enAttente.id}/valider`, {})).status === 403);
+const val = await call(tok.super, 'POST', `/saas/schools/${enAttente.id}/valider`, { statut: 'active' });
+check('validation : comptes activés avec mots de passe temporaires', val.status === 200 && val.data.identifiants.length === 5, JSON.stringify(val.data).slice(0, 200));
+check('l\'établissement validé apparaît sur la page de connexion', (await call(null, 'GET', '/public/ecoles')).data.some(s => s.id === enAttente.id));
+const dirNew = val.data.identifiants.find(i => i.role === 'Directeur');
+check('le personnel se connecte à son établissement', (await call(null, 'POST', '/auth/login', { email: dirNew.email, password: dirNew.motDePasse, school_id: String(enAttente.id) })).status === 200);
+check('connexion refusée si l\'établissement choisi n\'est pas le sien', (await call(null, 'POST', '/auth/login', { email: dirNew.email, password: dirNew.motDePasse, school_id: '1' })).status === 401);
+check('une demande déjà validée ne peut pas être revalidée', (await call(tok.super, 'POST', `/saas/schools/${enAttente.id}/valider`, {})).status === 409);
+await call(tok.super, 'PUT', `/saas/schools/${enAttente.id}`, { status: 'suspended' }); // nettoyage : retirée de la page de connexion
+const aRefuser = (await call(tok.super, 'POST', '/saas/schools', dossier('ref'))).data.school;
+check('refus impossible sans motif', (await call(tok.super, 'POST', `/saas/schools/${aRefuser.id}/refuser`, { motif: '' })).status === 400);
+check('refus avec motif', (await call(tok.super, 'POST', `/saas/schools/${aRefuser.id}/refuser`, { motif: 'Établissement non identifié' })).status === 200);
+check('établissement refusé absent de la page de connexion', !(await call(null, 'GET', '/public/ecoles')).data.some(s => s.id === aRefuser.id));
 
 console.log(`\nRésultat : ${ok} réussi(s), ${ko} échec(s)`);
 process.exit(ko ? 1 : 0);

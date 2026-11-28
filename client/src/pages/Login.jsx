@@ -3,12 +3,13 @@ import { GraduationCap, BarChart3, ShieldCheck, Wallet, MessagesSquare, Calendar
 import { post, get } from '../lib/api.js';
 import { Field, ErrorBox, Modal, Alert } from '../ui/core.jsx';
 import { NIVEAUX } from '../lib/format.js';
+import DemandeEcole from '../ui/DemandeEcole.jsx';
 
 // Comptes de démonstration (mots de passe temporaires – voir le document des identifiants)
 const DEMO = [
-  { ecole: 'Abou El Kacem Chebbi · Sousse', domaine: 'chebbi.demo.tn' },
-  { ecole: 'Ibn Khaldoun · Tunis', domaine: 'ibnkhaldoun.demo.tn' },
-  { ecole: 'Les Oliviers · Sfax', domaine: 'oliviers.demo.tn' }
+  { ecole: 'Abou El Kacem Chebbi · Sousse', domaine: 'chebbi.demo.tn', code: 'chebbi-sousse' },
+  { ecole: 'Ibn Khaldoun · Tunis', domaine: 'ibnkhaldoun.demo.tn', code: 'ibnkhaldoun-tunis' },
+  { ecole: 'Les Oliviers · Sfax', domaine: 'oliviers.demo.tn', code: 'oliviers-sfax' }
 ];
 const ROLES = [
   ['admin', 'Administrateur', UserCog, 'Demo#Admin2026'],
@@ -27,11 +28,19 @@ export default function Login({ onLogin, theme, setTheme }) {
   const [busy, setBusy] = useState(false);
   const [ecole, setEcole] = useState(0);
   const [preinscription, setPreinscription] = useState(false);
+  const [demande, setDemande] = useState(false);
+  // Établissements validés par l'éditeur : seuls ceux-ci apparaissent sur la page de connexion
+  const [ecoles, setEcoles] = useState([]);
+  const [schoolId, setSchoolId] = useState('');
+  useEffect(() => {
+    get('/public/ecoles').then(list => { setEcoles(list); setSchoolId(s => s || String(list[0]?.id || '')); }).catch(() => {});
+  }, []);
+  const idDemo = code => String(ecoles.find(x => x.code === code)?.id || '');
 
   const login = async (e, creds) => {
     e?.preventDefault();
     setBusy(true); setError(null);
-    try { onLogin(await post('/auth/login', creds || { email, password })); }
+    try { onLogin(await post('/auth/login', creds || { email, password, school_id: schoolId })); }
     catch (err) { setError(err); }
     finally { setBusy(false); }
   };
@@ -66,10 +75,19 @@ export default function Login({ onLogin, theme, setTheme }) {
 
         <form className="login-form" onSubmit={login}>
           <ErrorBox error={error} />
+          <Field label="Établissement" help={`${ecoles.length} établissement${ecoles.length > 1 ? 's' : ''} sur la plateforme`}>
+            <select value={schoolId} onChange={e => setSchoolId(e.target.value)} required>
+              {ecoles.map(s => <option key={s.id} value={s.id}>{s.name} – {s.ville}</option>)}
+              <option value="plateforme">Console éditeur (super-administrateur)</option>
+            </select>
+          </Field>
           <Field label="Adresse e-mail"><input type="email" autoComplete="username" value={email} onChange={e => setEmail(e.target.value)} required placeholder="prenom.nom@ecole.tn" /></Field>
           <Field label="Mot de passe"><input type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} required /></Field>
           <button className="btn primary block" style={{ height: 42 }} disabled={busy}>{busy ? 'Connexion…' : 'Se connecter'}</button>
-          <button type="button" className="btn block" onClick={() => setPreinscription(true)}><UserPlus size={16} />Pré-inscrire un enfant en ligne</button>
+          <div className="row" style={{ flexWrap: 'nowrap' }}>
+            <button type="button" className="btn block" onClick={() => setPreinscription(true)}><UserPlus size={16} />Pré-inscrire un enfant</button>
+            <button type="button" className="btn block" onClick={() => setDemande(true)}><Building2 size={16} />Inscrire mon établissement</button>
+          </div>
         </form>
 
         {SHOW_DEMO && (
@@ -82,16 +100,17 @@ export default function Login({ onLogin, theme, setTheme }) {
             </div>
             <div className="demo-roles">
               {ROLES.map(([role, label, Icon, pwd]) => (
-                <button key={role} disabled={busy} onClick={() => login(null, { email: `${role}@${DEMO[ecole].domaine}`, password: pwd })}><Icon size={15} />{label}</button>
+                <button key={role} disabled={busy} onClick={() => login(null, { email: `${role}@${DEMO[ecole].domaine}`, password: pwd, school_id: idDemo(DEMO[ecole].code) })}><Icon size={15} />{label}</button>
               ))}
             </div>
             <div style={{ padding: '0 10px 10px' }}>
-              <button className="btn sm ghost block" disabled={busy} onClick={() => login(null, { email: 'superadmin@edupilot-demo.tn', password: 'Demo#Saas2026' })}><Crown size={15} />Console éditeur SaaS (super-admin)</button>
+              <button className="btn sm ghost block" disabled={busy} onClick={() => login(null, { email: 'superadmin@edupilot-demo.tn', password: 'Demo#Saas2026', school_id: 'plateforme' })}><Crown size={15} />Console éditeur SaaS (super-admin)</button>
             </div>
           </div>
         )}
       </section>
       {preinscription && <PreinscriptionPublique onClose={() => setPreinscription(false)} />}
+      {demande && <DemandeEcole mode="public" onClose={() => setDemande(false)} />}
     </div>
   );
 }
