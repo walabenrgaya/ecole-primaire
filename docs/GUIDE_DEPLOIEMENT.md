@@ -5,7 +5,7 @@ L'application est un seul service (API Express qui sert aussi l'interface React 
 | Option | Usage | Coût | URL |
 |---|---|---|---|
 | A. Cloudflare Quick Tunnel | Démonstration | Gratuit | `https://xxxx.trycloudflare.com` (change à chaque lancement) |
-| B. Render | Production simple | Gratuit / ~7 $ par mois | `https://edupilot.onrender.com` |
+| B. Render | Production simple | Gratuit / ~7 $ par mois | `https://ecole-primaire-app.onrender.com` |
 | B'. Railway | Production simple | ~5 $ par mois | `https://xxx.up.railway.app` |
 | C. Domaine personnalisé | Production professionnelle | ~10–15 € par an | `https://votre-ecole.tn` |
 | **D. Serveur Linux + Nextcloud** (retenu) | Production SaaS avec espace documentaire | 0–6 € par mois | `https://edupilot.<ip>.sslip.io` + `https://cloud.<ip>.sslip.io` |
@@ -26,8 +26,8 @@ Ne jamais mettre de secret dans le code : `server/.env` est ignoré par Git et p
 ## Option B – Render
 
 1. Pousser le dépôt sur GitHub.
-2. Sur https://dashboard.render.com : **New → Blueprint**, choisir le dépôt. Le fichier `render.yaml` crée le service web (Docker) et la base PostgreSQL, et génère `JWT_SECRET`.
-3. Une fois l'URL connue, renseigner `PUBLIC_URL` (ex. `https://edupilot.onrender.com`) dans *Environment*, puis redéployer.
+2. Sur https://dashboard.render.com : **New → Blueprint**, choisir le dépôt. Le fichier `render.yaml` crée le service web (Docker) et génère `JWT_SECRET`. La base est chez **Neon** (gratuite, sans expiration) : saisir son adresse dans *Environment → DATABASE_URL*. Pour copier une base existante : `scripts/transferer_base.ps1`.
+3. Une fois l'URL connue, renseigner `PUBLIC_URL` (ex. `https://ecole-primaire-app.onrender.com`) dans *Environment*, puis redéployer.
 4. Vérifier `https://<url>/api/health` puis se connecter avec un compte de démonstration.
 
 Offre gratuite : le service s'endort après 15 min d'inactivité (premier chargement ~30 s) et la base gratuite expire après 30 jours – suffisant pour la soutenance.
