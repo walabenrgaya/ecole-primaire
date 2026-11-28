@@ -23,6 +23,7 @@ export default function Eleves() {
     { key: 'naissance', label: 'Date de naissance', type: 'date', required: true },
     { key: 'genre', label: 'Genre', type: 'select', options: [{ value: 'M', label: 'Garçon' }, { value: 'F', label: 'Fille' }], required: true },
     { key: 'classe_id', label: 'Classe', ref: '/classes', label_of: label, help: 'L\'effectif maximal de la classe est contrôlé.' },
+    { key: 'groupe', label: 'Groupe de TD / TP', type: 'select', options: ['Groupe 1', 'Groupe 2'], help: 'Attribué automatiquement si vide.' },
     { key: 'ville', label: 'Ville' },
     { key: 'parent_id', label: 'Compte parent', ref: '/users?role=parent', label_of: u => `${u.nom} – ${u.email}` },
     { key: 'parent_nom', label: 'Nom du parent / tuteur' },

@@ -14,6 +14,8 @@ import coreRoutes, { UPLOAD_DIR } from './routes/core.js';
 import scolariteRoutes, { relancesAutomatiques } from './routes/scolarite.js';
 import biRoutes from './routes/bi.js';
 import ecolesRoutes from './routes/ecoles.js';
+import pedagogieRoutes from './routes/pedagogie.js';
+import { ECOLES } from './demo-accounts.js';
 import { seedDatabase } from './seed.js';
 import { runMigrations, genererCalendrier } from './calendrier.js';
 import { serveUploads, nextcloud } from './lib/storage.js';
@@ -54,6 +56,7 @@ app.use('/api', coreRoutes);
 app.use('/api', scolariteRoutes);
 app.use('/api', biRoutes);
 app.use('/api', ecolesRoutes);
+app.use('/api', pedagogieRoutes);
 app.use('/api', crudRouter());
 app.use('/api', (req, res) => res.status(404).json({ error: 'Route inconnue' }));
 
@@ -101,7 +104,7 @@ async function ensureDatabase() {
   }
   // Migrations idempotentes (ex. calendrier) : ajoutées sans toucher aux données existantes
   await runMigrations();
-  const { rows: ecoles } = await pool.query('SELECT id FROM schools');
+  const { rows: ecoles } = await pool.query('SELECT id FROM schools WHERE code = ANY($1)', [ECOLES.map(e => e.code)]); // démonstration uniquement : une vraie école publie son propre calendrier
   for (const e of ecoles) {
     const n = await genererCalendrier(e.id);
     if (n) console.log(`Calendrier de démonstration créé pour l'établissement ${e.id} : ${n} évènement(s)`);

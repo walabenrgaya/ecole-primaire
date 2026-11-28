@@ -79,7 +79,7 @@ export async function bulletin(eleveId, schoolId, { annee = AN, trimestre = null
   const classe = eleve.classe_id ? await one('SELECT * FROM classes WHERE id = $1', [eleve.classe_id]) : null;
   const school = await one('SELECT name, adresse, telephone, ville FROM schools WHERE id = $1', [schoolId]);
   const matieres = await all(
-    `SELECT * FROM matieres WHERE school_id = $1 AND deleted = FALSE AND niveau IN ($2, 'Tous') ORDER BY coef DESC, nom`,
+    `SELECT * FROM matieres WHERE school_id = $1 AND deleted = FALSE AND (niveau = 'Tous' OR $2 = ANY(string_to_array(niveau, ','))) ORDER BY coef DESC, nom`,
     [schoolId, classe?.niveau || 'Tous']
   );
   const camarades = classe

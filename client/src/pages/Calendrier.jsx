@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Plus, CalendarDays, Clock, MapPin, User, Trash2, Pencil, NotebookPen, ArrowRight } from 'lucide-react';
 import { useApp, useFetch, PageHead, Seg, Card, Badge, Modal, Field, ErrorBox, Loading, Empty } from '../ui/core.jsx';
 import { post, put, api } from '../lib/api.js';
-import { NIVEAUX, hhmm, isoDate } from '../lib/format.js';
+import { NIVEAUX, hhmm, isoDate, concerne } from '../lib/format.js';
 import { navigate } from '../lib/router.js';
 
 /* ----------------------------- Catégories ----------------------------- */
@@ -313,7 +313,7 @@ function Formulaire({ initial, classes, onClose, onSaved }) {
             <Field label="Matière" required full>
               <select value={f.matiere_id || ''} onChange={e => { set('matiere_id', e.target.value); const m = matieres.data?.find(x => String(x.id) === e.target.value); if (m && !f.titre) set('titre', `${f.categorie} – ${m.nom}`); }} required>
                 <option value="">Sélectionner…</option>
-                {(matieres.data || []).filter(m => user.role !== 'enseignant' || (emplois.data || []).some(e => String(e.enseignant_id) === user.id && String(e.classe_id) === String(f.classe_id) && e.matiere_id === m.id)).map(m => <option key={m.id} value={m.id}>{m.nom}</option>)}
+                {(matieres.data || []).filter(m => concerne(m, (classes || []).find(c => String(c.id) === String(f.classe_id))?.niveau)).filter(m => user.role !== 'enseignant' || (emplois.data || []).some(e => String(e.enseignant_id) === user.id && String(e.classe_id) === String(f.classe_id) && e.matiere_id === m.id)).map(m => <option key={m.id} value={m.id}>{m.nom}</option>)}
               </select>
             </Field>
           )}

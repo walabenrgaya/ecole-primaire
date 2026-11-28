@@ -6,13 +6,15 @@ import { navigate } from '../lib/router.js';
 import { money, pct, num, note, date, dateLong, hhmm, JOURS, moyenneTone, relative } from '../lib/format.js';
 import { openFile } from '../lib/api.js';
 import { ProchainesEcheances } from './Calendrier.jsx';
+import MiseEnRoute from '../ui/MiseEnRoute.jsx';
 
 export default function Accueil() {
   const { user } = useApp();
   const prenom = user.nom.replace(/^(M\.|Mme)\s+/, '').split(' ')[0];
   const head = <PageHead eyebrow={dateLong(new Date())} title={`Bonjour ${prenom}`} subtitle={SOUS_TITRES[user.role]} />;
   const Body = { admin: Direction, directeur: Direction, superadmin: Direction, comptable: Comptable, enseignant: Enseignant, parent: Parent, eleve: EleveHome }[user.role];
-  return <>{head}<Body /></>;
+  const personnel = ['admin', 'directeur', 'comptable', 'enseignant'].includes(user.role);
+  return <>{head}{personnel && <div style={{ marginBottom: 16 }}><MiseEnRoute /></div>}<Body /></>;
 }
 
 const SOUS_TITRES = {
@@ -107,7 +109,7 @@ function Comptable() {
 
 function jourCourant() {
   const d = new Date().getDay();
-  return JOURS[d >= 1 && d <= 5 ? d - 1 : 0];
+  return JOURS[d >= 1 && d <= 6 ? d - 1 : 0];
 }
 
 function Enseignant() {

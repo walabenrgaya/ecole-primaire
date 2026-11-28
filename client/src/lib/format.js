@@ -1,5 +1,12 @@
 export const NIVEAUX = ['CP', 'CE1', 'CE2', 'CM1', 'CM2'];
-export const JOURS = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi'];
+export const JOURS = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi'];
+export const SECTIONS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+export const DOMAINES = ['Langues', 'Mathématiques et sciences', 'Sciences humaines', 'Arts et sport', 'Technologie'];
+export const TYPES_SEANCE = ['Cours', 'TD', 'TP', 'Soutien'];
+export const GROUPES = ['Classe entière', 'Groupe 1', 'Groupe 2'];
+export const TYPES_SALLE = ['Classe', 'Laboratoire', 'Sport', 'Polyvalente'];
+/** La matière est-elle au programme de ce niveau ? */
+export const concerne = (m, niveau) => !niveau || m.niveau === 'Tous' || String(m.niveau).split(',').includes(niveau);
 export const CRENEAUX = [['08:30', '10:00'], ['10:15', '11:45'], ['14:00', '15:30'], ['15:45', '17:15']];
 export const MODES = ['Espèces', 'Virement', 'Mobile money', 'Chèque'];
 

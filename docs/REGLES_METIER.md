@@ -41,3 +41,19 @@ Les droits ne dépendent pas seulement du rôle : le serveur vérifie aussi **le
 - **Messages envoyés et annonces publiées** : immuables (correctif publié en cas d'erreur).
 - **Éditeur SaaS (super-administrateur)** : gère les établissements et consulte les données d'un établissement en mode assistance (tableaux de bord, journal, impayés), **sans pouvoir rien modifier** (notes, paiements, messages…).
 - **Traçabilité** : chaque création, modification et suppression est enregistrée dans le journal d'audit avec les anciennes et nouvelles valeurs.
+
+## Cohérence des données (`server/lib/logique.js`)
+
+| Domaine | Règles vérifiées par le serveur |
+|---|---|
+| Matières | Nom unique par niveau ; enseignée seulement aux niveaux choisis ; coefficient 0,5 à 10 ; séances hebdomadaires de cours, TD et TP |
+| Classes | Section = lettre A à H ; niveau + section uniques dans l’année ; un titulaire par classe ; capacité ≤ salle et ≥ effectif |
+| Salles | Nom unique ; indisponible = non utilisable |
+| Emploi du temps | 07:30–18:30, 30 min à 3 h ; matière au programme du niveau ; volume hebdomadaire et service de l’enseignant respectés ; salle adaptée ; cours en classe entière, TD/TP possibles par groupe ; les deux groupes peuvent avoir cours en même temps |
+| Élèves | Âge compatible avec le niveau ; pas de double inscription ; groupe de TD automatique ; départ daté et motivé |
+| Notes | Trimestre commencé ; quart de point ; matière au programme |
+| Absences | Ni futures, ni dimanche, ni vacances, ni en double |
+| Devoirs, évaluations | Jamais dans le passé ; pas d’évaluation le dimanche |
+| Supports (cours, TD, TP) | Publiés par l’enseignant de la matière dans ses classes ; visibles par les élèves et parents de la classe et la direction |
+| Finances | Paiement ≤ reste dû ; ni paiement ni dépense dans le futur |
+| Remplacements | Remplaçant différent de l’absent et présent ce jour-là |

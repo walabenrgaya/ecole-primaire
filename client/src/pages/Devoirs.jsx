@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { ListChecks, Paperclip, Upload, Eye, CheckCircle2, Clock, FileCheck2 } from 'lucide-react';
 import { useApp, useFetch, PageHead, Badge, Modal, Field, ErrorBox, Card, Empty, Loading, Alert, Meter, DataTable } from '../ui/core.jsx';
 import { CrudTable, FileInput } from '../ui/Crud.jsx';
+import { champsMatiere } from './Cours.jsx';
 import { api, post, put } from '../lib/api.js';
 import { date, dateTime, num } from '../lib/format.js';
 
@@ -20,10 +21,10 @@ function DevoirsEnseignant() {
   const { user } = useApp();
   const canWrite = user.role === 'enseignant';
   const [depots, setDepots] = useState(null);
+  const seances = useFetch('/emplois');
   const fields = [
     { key: 'titre', label: 'Titre', required: true, full: true },
-    { key: 'matiere_id', label: 'Matière', ref: '/matieres', label_of: m => m.nom, required: true },
-    { key: 'classe_id', label: 'Classe', ref: '/classes', label_of: c => `${c.niveau} ${c.section}`, required: true },
+    ...champsMatiere(seances.data, user),
     { key: 'date_assignation', label: 'Date de publication', type: 'date' },
     { key: 'date_remise', label: 'Date de remise', type: 'date', required: true },
     { key: 'bareme', label: 'Barème (points)', type: 'number', min: 1 },

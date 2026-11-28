@@ -5,6 +5,7 @@ import { auth, needSchool, wrap, fail, one, toId } from './http.js';
 import { audit, diff } from './audit.js';
 import { notify } from './notify.js';
 import { readScope, teacherClassIds, Params } from './scope.js';
+import { controlerLogique } from './logique.js';
 
 /* ---------------------------------------------------------------------
    Configuration des entités : colonnes autorisées (liste blanche),
@@ -33,7 +34,7 @@ export const ENTITIES = {
     ]
   },
   matieres: {
-    cols: ['nom', 'coef', 'niveau', 'enseignant_id'],
+    cols: ['nom', 'coef', 'niveau', 'enseignant_id', 'domaine', 'seances_cours', 'seances_td', 'seances_tp', 'type_salle'],
     required: ['nom', 'coef'],
     write: ['admin'],
     refs: { enseignant_id: 'users' },
@@ -57,7 +58,7 @@ export const ENTITIES = {
   },
   eleves: {
     annee: true,
-    cols: ['nom', 'prenom', 'matricule', 'naissance', 'genre', 'photo', 'ville', 'classe_id', 'parent_id', 'parent_nom', 'parent_email', 'parent_tel', 'antecedents_medicaux', 'annee_entree', 'statut', 'date_depart', 'motif_depart', 'consentement_rgpd'],
+    cols: ['nom', 'prenom', 'matricule', 'naissance', 'genre', 'photo', 'ville', 'classe_id', 'parent_id', 'parent_nom', 'parent_email', 'parent_tel', 'antecedents_medicaux', 'annee_entree', 'statut', 'date_depart', 'motif_depart', 'consentement_rgpd', 'groupe'],
     required: ['nom', 'prenom', 'naissance'],
     write: ['admin', 'comptable'],
     refs: { classe_id: 'classes', parent_id: 'users' },
@@ -95,7 +96,7 @@ export const ENTITIES = {
   },
   emplois: {
     annee: true,
-    cols: ['classe_id', 'matiere_id', 'enseignant_id', 'salle_id', 'jour', 'debut', 'fin'],
+    cols: ['classe_id', 'matiere_id', 'enseignant_id', 'salle_id', 'jour', 'debut', 'fin', 'type', 'groupe'],
     required: ['classe_id', 'matiere_id', 'enseignant_id', 'jour', 'debut', 'fin'],
     write: ['admin'],
     refs: { classe_id: 'classes', matiere_id: 'matieres', enseignant_id: 'users', salle_id: 'salles' },
@@ -164,6 +165,18 @@ export const ENTITIES = {
     select: 'SELECT t.* FROM annonces t',
     order: 't.created_at DESC'
   },
+  // Supports de cours et de TD déposés par l’enseignant de la matière
+  supports: {
+    annee: true,
+    cols: ['type', 'chapitre', 'titre', 'contenu', 'fichier', 'lien', 'trimestre', 'matiere_id', 'classe_id'],
+    required: ['type', 'titre', 'matiere_id', 'classe_id'],
+    write: ['enseignant'],
+    refs: { matiere_id: 'matieres', classe_id: 'classes' },
+    select: `SELECT t.*, ${CLASSE_LABEL} AS classe_nom, (SELECT m.nom FROM matieres m WHERE m.id = t.matiere_id) AS matiere_nom,
+      (SELECT u.nom FROM users u WHERE u.id = t.enseignant_id) AS enseignant_nom FROM supports t`,
+    order: 't.trimestre DESC, t.created_at DESC',
+    filters: ['classe_id', 'matiere_id', 'type', 'trimestre']
+  },
   // Calendrier scolaire : évaluations planifiées et événements de l'établissement
   evenements: {
     annee: true,
@@ -210,13 +223,16 @@ function pickColumns(cfg, body) {
 }
 
 // Toute référence (classe, élève, enseignant...) doit appartenir au même établissement
+// Rôle attendu pour les références vers un compte utilisateur
+const ROLE_REFERENCE = { enseignant_id: 'enseignant', enseignant_titulaire_id: 'enseignant', remplacant_id: 'enseignant', parent_id: 'parent' };
 async function checkRefs(cfg, data, schoolId) {
   for (const [col, table] of Object.entries(cfg.refs || {})) {
     if (data[col] == null) continue;
     const id = toId(data[col]);
     if (!id) fail(400, `Référence invalide : ${col}`);
-    const row = await one(`SELECT id FROM ${table} WHERE id = $1 AND school_id = $2`, [id, schoolId]);
+    const row = await one(`SELECT * FROM ${table} WHERE id = $1 AND school_id = $2 AND deleted = FALSE`, [id, schoolId]);
     if (!row) fail(400, `Référence introuvable dans votre établissement : ${col}`);
+    if (table === 'users' && ROLE_REFERENCE[col] && row.role !== ROLE_REFERENCE[col]) fail(400, `Le compte choisi doit être un ${ROLE_REFERENCE[col]}`);
     data[col] = id;
   }
 }
@@ -267,6 +283,14 @@ async function checkResponsabilites(table, u, data, existing, action) {
     const classes = await teacherClassIds(u, AN);
     for (const eid of [existing?.eleve_id, data.eleve_id].filter(Boolean)) {
       if (!classes.includes(await classeOfEleve(eid))) fail(403, 'Cet élève n\'appartient pas à vos classes');
+    }
+  }
+
+  if (table === 'supports') {
+    if (existing && +existing.enseignant_id !== +u.id) fail(403, 'Seul l’enseignant qui a publié ce support peut le modifier ou le supprimer');
+    if (action !== 'delete') {
+      if (!(await enseigne(u, data.classe_id ?? existing?.classe_id, data.matiere_id ?? existing?.matiere_id))) fail(403, 'Vous ne pouvez publier que dans les matières que vous enseignez à cette classe');
+      data.enseignant_id = +u.id;
     }
   }
 
@@ -353,7 +377,10 @@ export async function conflitEmploi(data, schoolId, currentId = null) {
   const rows = (await pool.query(sql, q.list)).rows;
   for (const c of rows) {
     const plage = `${String(c.debut).slice(0, 5)}–${String(c.fin).slice(0, 5)}`;
-    if (+c.classe_id === +data.classe_id) return `La classe a déjà un cours le ${data.jour} (${plage})`;
+    // Les groupes 1 et 2 d’une même classe peuvent avoir TD/TP en même temps
+    const g1 = c.groupe || 'Classe entière', g2 = data.groupe || 'Classe entière';
+    const memeGroupe = g1 === g2 || g1 === 'Classe entière' || g2 === 'Classe entière';
+    if (+c.classe_id === +data.classe_id && memeGroupe) return `La classe a déjà un cours le ${data.jour} (${plage})`;
     if (+c.enseignant_id === +data.enseignant_id) return `L'enseignant est déjà affecté à ${c.classe_nom} le ${data.jour} (${plage})`;
     if (data.salle_id && +c.salle_id === +data.salle_id) return `La salle est déjà occupée par ${c.classe_nom} le ${data.jour} (${plage})`;
   }
@@ -361,6 +388,7 @@ export async function conflitEmploi(data, schoolId, currentId = null) {
 }
 
 async function beforeWrite(table, u, data, existing, schoolId) {
+  await controlerLogique(table, data, existing, schoolId);
   if (table === 'eleves') {
     const classeChange = data.classe_id && (!existing || +existing.classe_id !== +data.classe_id);
     if (classeChange) await checkCapacite(data.classe_id, existing?.id);
@@ -373,6 +401,16 @@ async function beforeWrite(table, u, data, existing, schoolId) {
     if (conflit) fail(409, `Conflit d'horaire : ${conflit}`);
   }
   if (table === 'notes' && data.note != null && (data.note < 0 || data.note > 20)) fail(400, 'La note doit être comprise entre 0 et 20');
+  if (table === 'notes') {
+    // Par matière et par trimestre : 2 contrôles continus et 1 examen au maximum
+    const n = { ...existing, ...data };
+    const max = n.eval === 'Examen' ? 1 : 2;
+    const deja = await one(
+      `SELECT COUNT(*)::int AS n FROM notes WHERE eleve_id = $1 AND matiere_id = $2 AND eval = $3 AND trimestre = $4
+         AND annee_scolaire = $5 AND deleted = FALSE AND id <> COALESCE($6, -1)`,
+      [n.eleve_id, n.matiere_id, n.eval, n.trimestre, n.annee_scolaire || AN, existing?.id || null]);
+    if (deja.n >= max) fail(409, `${n.eval} du trimestre ${n.trimestre} déjà noté pour cet élève (${max} note${max > 1 ? 's' : ''} au maximum) : modifiez la note existante`);
+  }
   if (table === 'evenements') {
     const merged = { ...existing, ...data };
     if (merged.date && !data.trimestre && EVALUATIONS.includes(merged.categorie)) {
@@ -399,6 +437,9 @@ async function afterCreate(table, u, row) {
     for (const id of await destinatairesClasse(row.classe_id)) {
       await notify(id, `${row.categorie} planifié`, `${row.titre} – ${quand}`, { type: 'evaluation', lien: '/calendrier', schoolId: row.school_id });
     }
+  }
+  if (table === 'supports') {
+    for (const id of await destinatairesClasse(row.classe_id)) await notify(id, `Nouveau support : ${row.type}`, row.titre, { type: 'cours', lien: '/cours', schoolId: row.school_id });
   }
   if (table === 'devoirs') {
     for (const id of await destinatairesClasse(row.classe_id)) {
@@ -438,6 +479,11 @@ export function crudRouter() {
     where += await readScope(table, u, q, annee);
     const sql = `${cfg.select}${where} ORDER BY ${cfg.order || 't.id DESC'} LIMIT ${cfg.limit || 1000}`;
     const { rows } = await pool.query(sql, q.list);
+    // Le corrigé n'est visible par l'élève et ses parents qu'après la date de remise
+    if (table === 'devoirs' && ['eleve', 'parent'].includes(u.role)) {
+      const aujourdhui = new Date().toISOString().slice(0, 10);
+      for (const d of rows) if (d.date_remise >= aujourdhui) { d.corrige = null; d.corrige_fichier = null; }
+    }
     res.json(rows);
   }));
 

@@ -46,6 +46,7 @@ export async function readScope(table, u, q, annee) {
     if (table === 'eleves') return ` AND t.classe_id IN ${inCls()}`;
     if (['notes', 'absences'].includes(table)) return ` AND t.eleve_id IN (SELECT id FROM eleves WHERE classe_id IN ${inCls()})`;
     if (table === 'devoirs') return ` AND t.enseignant_id = ${q.add(+u.id)}`;
+    if (table === 'supports') return ` AND (t.enseignant_id = ${q.add(+u.id)} OR t.classe_id IN ${inCls()})`;
     if (table === 'emplois') return ` AND (t.enseignant_id = ${q.add(+u.id)} OR t.classe_id IN ${inCls()})`;
     if (table === 'absences_enseignants') return ` AND t.enseignant_id = ${q.add(+u.id)}`;
     // Calendrier : événements de l'établissement + évaluations de ses classes
@@ -62,7 +63,7 @@ export async function readScope(table, u, q, annee) {
     const inCls = () => (cls.length ? `(${cls.map(c => q.add(c)).join(',')})` : '(NULL)');
     if (table === 'eleves') return ` AND t.id IN ${inIds()}`;
     if (['notes', 'absences', 'paiements', 'devoirs_rendus'].includes(table)) return ` AND t.eleve_id IN ${inIds()}`;
-    if (['devoirs', 'emplois'].includes(table)) return ` AND t.classe_id IN ${inCls()}`;
+    if (['devoirs', 'emplois', 'supports'].includes(table)) return ` AND t.classe_id IN ${inCls()}`;
     if (table === 'evenements') return ` AND (t.classe_id IS NULL OR t.classe_id IN ${inCls()})`;
     return ' AND FALSE';
   }
@@ -72,9 +73,11 @@ export async function readScope(table, u, q, annee) {
     const eid = eleveIdOf(u);
     if (table === 'eleves') return ` AND t.id = ${q.add(eid)}`;
     if (['notes', 'absences', 'devoirs_rendus'].includes(table)) return ` AND t.eleve_id = ${q.add(eid)}`;
-    if (['devoirs', 'emplois', 'evenements'].includes(table)) {
+    if (['devoirs', 'emplois', 'evenements', 'supports'].includes(table)) {
       const cid = await eleveClasseId(eid);
       if (table === 'evenements') return ` AND (t.classe_id IS NULL OR t.classe_id = ${q.add(cid || -1)})`;
+      // L’élève voit les séances de sa classe entière et de son groupe de TD
+      if (table === 'emplois') return ` AND t.classe_id = ${q.add(cid || -1)} AND (t.groupe = 'Classe entière' OR t.groupe = (SELECT groupe FROM eleves WHERE id = ${q.add(eid)}))`;
       return ` AND t.classe_id = ${q.add(cid || -1)}`;
     }
     return ' AND FALSE';

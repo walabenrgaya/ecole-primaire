@@ -10,6 +10,7 @@ import { auth, only, needSchool, wrap, fail, one, all, toId, childrenOf } from '
 import { audit, diff } from '../lib/audit.js';
 import { notify, sendEmail } from '../lib/notify.js';
 import { teacherClassIds } from '../lib/scope.js';
+import { verifierLien } from '../lib/logique.js';
 import { persistUpload, nextcloud, nextcloudInfo } from '../lib/storage.js';
 
 export const UPLOAD_DIR = path.resolve(SERVER_DIR, process.env.UPLOAD_DIR || 'uploads');
@@ -155,7 +156,12 @@ r.post('/users', auth, only('admin'), needSchool, wrap(async (req, res) => {
   if (String(password).length < 8) fail(400, 'Le mot de passe doit contenir au moins 8 caractères');
   if (!ROLES_GERES.includes(role)) fail(400, 'Rôle invalide');
   if (await one('SELECT id FROM users WHERE LOWER(email) = $1', [email.toLowerCase().trim()])) fail(409, 'Cet e-mail est déjà utilisé');
-  if (eleve_id && !(await one('SELECT id FROM eleves WHERE id = $1 AND school_id = $2', [eleve_id, req.u.schoolId]))) fail(400, 'Élève introuvable');
+  if (role === 'eleve' && !eleve_id) fail(400, 'Rattachez le compte élève à un dossier élève');
+  if (role !== 'eleve' && eleve_id) fail(400, 'Seul un compte élève est rattaché à un dossier élève');
+  if (eleve_id) {
+    if (!(await one('SELECT id FROM eleves WHERE id = $1 AND school_id = $2 AND deleted = FALSE', [eleve_id, req.u.schoolId]))) fail(400, 'Élève introuvable');
+    if (await one("SELECT id FROM users WHERE eleve_id = $1 AND role = 'eleve' AND deleted = FALSE", [eleve_id])) fail(409, 'Cet élève a déjà un compte');
+  }
   const { rows: [u] } = await pool.query(
     `INSERT INTO users (school_id, nom, email, hash, role, telephone, specialite, heures_max, eleve_id)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING ${USER_COLS}`,
@@ -174,7 +180,11 @@ r.put('/users/:id', auth, only('admin'), needSchool, wrap(async (req, res) => {
   const b = req.body;
   if (b.nom) put('nom', b.nom);
   if (b.email) put('email', b.email.toLowerCase().trim());
-  if (b.role) { if (!ROLES_GERES.includes(b.role)) fail(400, 'Rôle invalide'); put('role', b.role); }
+  if (b.role) {
+    if (!ROLES_GERES.includes(b.role)) fail(400, 'Rôle invalide');
+    if ((b.role === 'eleve') !== (avant.role === 'eleve')) fail(400, 'Un compte élève est lié à un dossier : créez un nouveau compte au lieu de changer le rôle');
+    put('role', b.role);
+  }
   for (const c of ['telephone', 'specialite']) if (b[c] !== undefined) put(c, b[c] || null);
   if (b.heures_max !== undefined) put('heures_max', +b.heures_max || 24);
   if (b.actif !== undefined) {
@@ -274,6 +284,7 @@ async function saveMessage(req, existing) {
   if (!dest) fail(403, 'Destinataire non autorisé pour votre profil');
   const envoi = !b.brouillon;
   if (envoi && (!b.objet || !b.corps)) fail(400, 'Objet et message obligatoires');
+  verifierLien(b.piece_jointe);
   const categories = ['information', 'pedagogique', 'administratif', 'reclamation', 'demande', 'rappel'];
   const categorie = categories.includes(b.categorie) ? b.categorie : 'information';
   let eleveId = toId(b.eleve_id);
@@ -368,6 +379,37 @@ r.post('/upload', auth, upload.single('file'), wrap(async (req, res) => {
   if (!req.file) fail(400, 'Aucun fichier reçu');
   await persistUpload(req.file);
   res.json({ url: `/uploads/${req.file.filename}`, nom: req.file.originalname, taille: req.file.size });
+}));
+
+// Étapes de mise en route d'un établissement, avec leur responsable
+r.get('/mise-en-route', auth, only('admin', 'directeur', 'comptable', 'enseignant'), needSchool, wrap(async (req, res) => {
+  const n = await one(`SELECT
+      (SELECT COUNT(*)::int FROM salles WHERE school_id = $1 AND deleted = FALSE) AS salles,
+      (SELECT COUNT(*)::int FROM matieres WHERE school_id = $1 AND deleted = FALSE) AS matieres,
+      (SELECT COUNT(*)::int FROM classes WHERE school_id = $1 AND deleted = FALSE AND annee_scolaire = $2) AS classes,
+      (SELECT COUNT(*)::int FROM emplois WHERE school_id = $1 AND deleted = FALSE AND annee_scolaire = $2) AS emplois,
+      (SELECT COUNT(*)::int FROM frais WHERE school_id = $1 AND deleted = FALSE AND annee_scolaire = $2) AS frais,
+      (SELECT COUNT(*)::int FROM eleves WHERE school_id = $1 AND deleted = FALSE AND statut = 'inscrit' AND annee_scolaire = $2) AS eleves,
+      (SELECT COUNT(*)::int FROM users WHERE school_id = $1 AND deleted = FALSE AND role = 'parent') AS parents,
+      (SELECT COUNT(*)::int FROM users WHERE school_id = $1 AND deleted = FALSE AND role = 'eleve') AS comptes_eleves,
+      (SELECT COUNT(*)::int FROM evenements WHERE school_id = $1 AND deleted = FALSE AND annee_scolaire = $2 AND categorie IN ('Vacances', 'Examen', 'Événement')) AS calendrier,
+      (SELECT COUNT(*)::int FROM supports WHERE school_id = $1 AND deleted = FALSE AND annee_scolaire = $2) AS supports,
+      (SELECT COUNT(*)::int FROM devoirs WHERE school_id = $1 AND deleted = FALSE AND annee_scolaire = $2) AS devoirs,
+      (SELECT COUNT(*)::int FROM notes WHERE school_id = $1 AND deleted = FALSE AND annee_scolaire = $2) AS notes`, [req.u.schoolId, AN]);
+  const etapes = [
+    ['salles', 'Créer les salles', 'Nom, capacité et type de chaque salle', ['admin'], '/salles', n.salles],
+    ['matieres', 'Créer les matières', 'Chargez le programme type (niveaux, coefficients, séances de cours, TD et TP) puis ajustez-le', ['admin'], '/matieres', n.matieres],
+    ['classes', 'Créer les classes', 'Niveau, section, capacité et enseignant titulaire', ['admin'], '/classes', n.classes],
+    ['emplois', 'Construire l’emploi du temps', 'Génération automatique ou saisie (cours, TD, TP) : détermine ce que chaque enseignant peut noter', ['admin'], '/emplois', n.emplois],
+    ['frais', 'Vérifier la grille tarifaire', 'Frais d’inscription, scolarité et tranches', ['comptable'], '/finances', n.frais],
+    ['eleves', 'Inscrire les élèves', 'Valider les pré-inscriptions en ligne ou ajouter les dossiers', ['comptable', 'admin'], '/preinscriptions', n.eleves],
+    ['comptes', 'Créer les comptes parents et élèves', 'Le compte parent est créé à la validation d’une pré-inscription ; le compte élève est créé par l’administrateur', ['admin'], '/personnel', Math.min(n.parents, n.comptes_eleves)],
+    ['calendrier', 'Publier le calendrier', 'Vacances, examens et événements', ['directeur', 'admin'], '/calendrier', n.calendrier],
+    ['supports', 'Déposer les cours et les TD', 'Chaque enseignant, dans ses matières', ['enseignant'], '/cours', n.supports],
+    ['devoirs', 'Publier les devoirs', 'Chaque enseignant, dans ses matières', ['enseignant'], '/devoirs', n.devoirs],
+    ['notes', 'Saisir les notes', 'Chaque enseignant, dans ses matières', ['enseignant'], '/notes', n.notes]
+  ].map(([id, titre, aide, responsables, lien, nb]) => ({ id, titre, aide, responsables, lien, nb, fait: nb > 0 }));
+  res.json({ etapes, complet: etapes.every(e => e.fait) });
 }));
 
 // Espace documentaire Nextcloud (lien affiché à l'administration)

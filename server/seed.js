@@ -12,6 +12,8 @@ import pool from './db.js';
 import { AN } from './config.js';
 import { ECOLES, SUPERADMIN, MOTS_DE_PASSE, emailDemo } from './demo-accounts.js';
 import { runMigrations, genererCalendrier } from './calendrier.js';
+import { PROGRAMME, concerne } from './lib/programme.js';
+import { planifierClasse } from './lib/planning.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const NIVEAUX = ['CP', 'CE1', 'CE2', 'CM1', 'CM2'];
@@ -40,19 +42,30 @@ const PRENOMS_M = ['Yassine', 'Mohamed', 'Ahmed', 'Youssef', 'Adam', 'Omar', 'Am
 const PRENOMS_F = ['Lina', 'Yasmine', 'Mariem', 'Eya', 'Nour', 'Sarra', 'Rania', 'Ines', 'Lilia', 'Farah', 'Malak', 'Amira', 'Salma', 'Chaima', 'Rim', 'Asma', 'Emna', 'Hiba', 'Aya', 'Jinene', 'Meriem', 'Dorra', 'Safa', 'Ranim'];
 const NOMS = ['Ben Ali', 'Trabelsi', 'Gharbi', 'Hammami', 'Jebali', 'Ben Salah', 'Mejri', 'Ayari', 'Chaabane', 'Bouazizi', 'Karray', 'Kammoun', 'Mansouri', 'Sassi', 'Dridi', 'Ferchichi', 'Khelifi', 'Ben Amor', 'Zouari', 'Masmoudi', 'Ellouze', 'Frikha', 'Jallouli', 'Rekik', 'Baccar', 'Haddad', 'Toumi', 'Abidi', 'Hajji', 'Saidi', 'Ouni', 'Riahi'];
 const PRENOMS_ADULTES = ['Sami', 'Nabil', 'Hichem', 'Lotfi', 'Mourad', 'Riadh', 'Sonia', 'Samia', 'Naima', 'Hela', 'Olfa', 'Imen', 'Kais', 'Moez', 'Faten', 'Wafa'];
+const PRENOMS_H = PRENOMS_ADULTES.filter(p => !['Sonia', 'Samia', 'Naima', 'Hela', 'Olfa', 'Imen', 'Faten', 'Wafa'].includes(p));
+const PRENOMS_DAMES = PRENOMS_ADULTES.filter(p => !PRENOMS_H.includes(p));
+/** Civilité et prénom cohérents : « Mme Sonia », « M. Sami ». */
+const adulte = femme => (femme ? `Mme ${pick(PRENOMS_DAMES)}` : `M. ${pick(PRENOMS_H)}`);
 
-const MATIERES = [
-  { nom: 'Arabe', coef: 3, slots: 5, offset: 0.2 },
-  { nom: 'Français', coef: 3, slots: 4, offset: -0.4 },
-  { nom: 'Mathématiques', coef: 3, slots: 5, offset: -0.2 },
-  { nom: 'Éveil scientifique', coef: 2, slots: 2, offset: 0.3 },
-  { nom: 'Anglais', coef: 1.5, slots: 1, offset: -0.6, specialiste: 'Anglais' },
-  { nom: 'Éducation islamique', coef: 1, slots: 1, offset: 0.8 },
-  { nom: 'Informatique', coef: 1, slots: 1, offset: 0.6, specialiste: 'Informatique', salle: 'Laboratoire informatique' },
-  { nom: 'Éducation physique', coef: 1, slots: 1, offset: 1.4, specialiste: 'Éducation physique', salle: 'Gymnase' }
-];
-const JOURS = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi'];
-const CRENEAUX = [['08:30', '10:00'], ['10:15', '11:45'], ['14:00', '15:30'], ['15:45', '17:15']];
+const OFFSET = { Arabe: 0.2, Français: -0.4, Mathématiques: -0.2, 'Éveil scientifique': 0.3, Anglais: -0.6, 'Histoire-Géographie': 0, 'Éducation civique': 0.7, 'Éducation islamique': 0.8, 'Éducation artistique': 1.2, 'Éducation physique': 1.4, Informatique: 0.6 };
+const SPECIALISTES = ['Anglais', 'Informatique', 'Éducation physique'];
+const MATIERES = PROGRAMME.map(m => ({ ...m, offset: OFFSET[m.nom] ?? 0, specialiste: SPECIALISTES.includes(m.nom) ? m.nom : null }));
+
+/* Devoirs et supports adaptés à chaque niveau : [matière, titre] et [matière, type, chapitre, titre, contenu] */
+const SUJETS = {
+  CP: [['Mathématiques', 'Les nombres de 0 à 20'], ['Français', 'Lecture des syllabes'], ['Arabe', 'Écriture des lettres'], ['Éveil scientifique', 'Les cinq sens'], ['Mathématiques', 'Additions simples']],
+  CE1: [['Mathématiques', 'Additions avec retenue'], ['Français', 'Le nom et le verbe'], ['Arabe', 'Lecture et dictée'], ['Éveil scientifique', 'Les animaux et leurs milieux'], ['Mathématiques', 'Lire l’heure']],
+  CE2: [['Mathématiques', 'Tables de multiplication'], ['Français', 'Rédaction : mes vacances'], ['Arabe', 'Lecture et compréhension'], ['Éveil scientifique', 'Le cycle de l’eau'], ['Anglais', 'My family']],
+  CM1: [['Mathématiques', 'Problèmes sur les fractions'], ['Français', 'Le passé composé'], ['Arabe', 'Expression écrite'], ['Éveil scientifique', 'La digestion'], ['Histoire-Géographie', 'La carte de la Tunisie'], ['Anglais', 'My school']],
+  CM2: [['Mathématiques', 'Proportionnalité et pourcentages'], ['Français', 'Rédaction : une lettre'], ['Arabe', 'Analyse de texte'], ['Éveil scientifique', 'L’électricité'], ['Histoire-Géographie', 'Carthage et Rome'], ['Anglais', 'My favourite hobby']]
+};
+const SUPPORTS = {
+  CP: [['Mathématiques', 'Cours', 'Chapitre 1', 'Compter jusqu’à 20', 'On compte les objets un par un. Après 9 vient 10 : une dizaine.'], ['Mathématiques', 'TD', 'Chapitre 1', 'TD n°1 – Compter et comparer', 'Entoure le plus grand nombre : 7 et 12 ; 15 et 9 ; 18 et 20.'], ['Français', 'Cours', 'Chapitre 1', 'Les voyelles', 'a, e, i, o, u, y : les six voyelles. Dis un mot pour chacune.'], ['Éveil scientifique', 'TP', 'Chapitre 1', 'TP – Reconnaître les goûts', 'Goûter (sucré, salé, acide) et noter l’observation sur la fiche.']],
+  CE1: [['Mathématiques', 'Cours', 'Chapitre 1', 'L’addition avec retenue', 'On additionne les unités puis les dizaines ; la retenue s’ajoute aux dizaines.'], ['Mathématiques', 'TD', 'Chapitre 1', 'TD n°1 – Additions', 'Calcule : 27 + 15 ; 48 + 36 ; 59 + 24.'], ['Français', 'Cours', 'Chapitre 1', 'Le nom et le verbe', 'Le nom désigne une personne, un animal ou une chose ; le verbe exprime l’action.'], ['Éveil scientifique', 'TP', 'Chapitre 1', 'TP – Faire germer une graine', 'Coton, eau, graine de lentille : noter la croissance chaque jour.']],
+  CE2: [['Mathématiques', 'Cours', 'Chapitre 1', 'La multiplication', 'Multiplier, c’est additionner plusieurs fois le même nombre.'], ['Mathématiques', 'TD', 'Chapitre 1', 'TD n°1 – Tables de 2 à 5', 'Complète : 4 × 5 ; 3 × 8 ; 5 × 9. Problème : 6 paquets de 4 stylos.'], ['Français', 'TD', 'Chapitre 2', 'TD n°2 – Le présent', 'Conjugue au présent : chanter, finir, être, avoir.'], ['Informatique', 'TP', 'Chapitre 1', 'TP n°1 – Clavier et souris', 'Saisir son nom, mettre en gras, enregistrer le fichier.']],
+  CM1: [['Mathématiques', 'Cours', 'Chapitre 2', 'Les fractions', 'Une fraction a/b : on partage l’unité en b parts égales et on en prend a.'], ['Mathématiques', 'TD', 'Chapitre 2', 'TD n°2 – Fractions', 'Colorie 3/4 du rectangle. Compare 1/2 et 2/3. Problème : 1/4 de 24 billes.'], ['Français', 'TD', 'Chapitre 1', 'TD n°1 – Accord sujet-verbe', 'Accorde les verbes dans les dix phrases de la fiche.'], ['Histoire-Géographie', 'Cours', 'Chapitre 1', 'La Tunisie et ses régions', 'Le nord, le centre et le sud : relief, climat et activités.'], ['Informatique', 'TP', 'Chapitre 1', 'TP n°1 – Traitement de texte', 'Rédiger une carte d’invitation avec un titre et une image.']],
+  CM2: [['Mathématiques', 'Cours', 'Chapitre 3', 'Proportionnalité', 'Deux grandeurs sont proportionnelles si l’on passe de l’une à l’autre en multipliant par le même nombre.'], ['Mathématiques', 'TD', 'Chapitre 3', 'TD n°3 – Pourcentages', 'Calcule 10 % de 250 ; 25 % de 80. Une réduction de 20 % sur 45 TND.'], ['Français', 'Révision', 'Chapitres 1 à 3', 'Fiche de révision – Conjugaison', 'Présent, passé composé, imparfait et futur : terminaisons à connaître.'], ['Éveil scientifique', 'TP', 'Chapitre 2', 'TP – Circuit électrique', 'Pile, lampe et interrupteur : réaliser un circuit fermé et le dessiner.'], ['Informatique', 'TP', 'Chapitre 2', 'TP n°2 – Tableur', 'Créer un tableau de dépenses et calculer la somme.']]
+};
 
 /* ---------------------------- Insertion en lot ------------------------ */
 async function insertMany(client, table, rows, returning = false) {
@@ -93,27 +106,26 @@ async function genererEcole(client, E, idx, hashes, now) {
   const classesDef = NIVEAUX.flatMap(n => E.sections[n].map(s => ({ niveau: n, section: s })));
   const sallesRows = classesDef.map((c, i) => ({ school_id: sid, nom: `Salle ${String(i + 1).padStart(2, '0')}`, cap: E.cap + 4, batiment: i < classesDef.length / 2 ? 'Bâtiment A' : 'Bâtiment B', type: 'Classe' }));
   sallesRows.push(
-    { school_id: sid, nom: 'Laboratoire informatique', cap: 24, batiment: 'Bâtiment B', type: 'Laboratoire' },
+    { school_id: sid, nom: 'Laboratoire informatique', cap: 18, batiment: 'Bâtiment B', type: 'Laboratoire' },
     { school_id: sid, nom: 'Gymnase', cap: 60, batiment: 'Extérieur', type: 'Sport' },
     { school_id: sid, nom: 'Bibliothèque', cap: 30, batiment: 'Bâtiment A', type: 'Polyvalente' },
     { school_id: sid, nom: 'Salle polyvalente', cap: 80, batiment: 'Bâtiment A', type: 'Polyvalente' }
   );
   const salleIds = await insertMany(client, 'salles', sallesRows, true);
-  const salleSpe = { 'Laboratoire informatique': salleIds[classesDef.length], Gymnase: salleIds[classesDef.length + 1] };
 
   /* --- Enseignants : un titulaire par classe + spécialistes --- */
   const titulaires = classesDef.map((c, i) => {
     const demo = c.niveau === 'CM1' && c.section === 'A';
-    const nom = demo ? E.comptes.enseignant : `${chance(0.6) ? 'Mme' : 'M.'} ${pick(PRENOMS_ADULTES)} ${pick(NOMS)}`;
+    const nom = demo ? E.comptes.enseignant : `${adulte(chance(0.6))} ${pick(NOMS)}`;
     return mkUser(nom, demo ? emailDemo(E, 'enseignant') : `prof.${c.niveau.toLowerCase()}${c.section.toLowerCase()}@${E.domaine}`, 'enseignant',
-      { specialite: 'Enseignant généraliste', heures_max: i % 4 === 1 ? 24 : 27, last_login: now });
+      { specialite: 'Enseignant généraliste', heures_max: ['CM1', 'CM2'].includes(c.niveau) ? 27 : 24, last_login: now });
   });
-  const specialistes = ['Anglais', 'Informatique', 'Éducation physique'].map(sp => mkUser(`${chance(0.5) ? 'Mme' : 'M.'} ${pick(PRENOMS_ADULTES)} ${pick(NOMS)}`, `prof.${sp.normalize('NFD').replace(/[^a-zA-Z]/g, '').toLowerCase()}@${E.domaine}`, 'enseignant', { specialite: sp, heures_max: 24, last_login: now }));
+  const specialistes = ['Anglais', 'Informatique', 'Éducation physique'].map(sp => mkUser(`${adulte(chance(0.5))} ${pick(NOMS)}`, `prof.${sp.normalize('NFD').replace(/[^a-zA-Z]/g, '').toLowerCase()}@${E.domaine}`, 'enseignant', { specialite: sp, heures_max: 24, last_login: now }));
   const titIds = await insertMany(client, 'users', titulaires, true);
   const speIds = await insertMany(client, 'users', specialistes, true);
   const speId = { Anglais: speIds[0], Informatique: speIds[1], 'Éducation physique': speIds[2] };
 
-  const matIds = await insertMany(client, 'matieres', MATIERES.map(m => ({ school_id: sid, nom: m.nom, coef: m.coef, niveau: 'Tous', enseignant_id: m.specialiste ? speId[m.specialiste] : null })), true);
+  const matIds = await insertMany(client, 'matieres', MATIERES.map(m => ({ school_id: sid, nom: m.nom, coef: m.coef, niveau: m.niveau, domaine: m.domaine, seances_cours: m.seances_cours, seances_td: m.seances_td, seances_tp: m.seances_tp, type_salle: m.type_salle, enseignant_id: m.specialiste ? speId[m.specialiste] : null })), true);
   const matiereId = Object.fromEntries(MATIERES.map((m, i) => [m.nom, matIds[i]]));
 
   const classesY2 = await insertMany(client, 'classes', classesDef.map((c, i) => ({ school_id: sid, niveau: c.niveau, section: c.section, cap: E.cap, annee_scolaire: Y2, enseignant_titulaire_id: titIds[i], salle_id: salleIds[i] })), true);
@@ -192,7 +204,7 @@ async function genererEcole(client, E, idx, hashes, now) {
       e.nom = eleves[i - 1].nom; parentIndex.push(parentIndex[i - 1]); e.lecture = eleves[i - 1].lecture; e.payeur = eleves[i - 1].payeur; return;
     }
     const pere = chance(0.45);
-    const nomParent = `${pere ? 'M.' : 'Mme'} ${pick(PRENOMS_ADULTES)} ${e.nom}`;
+    const nomParent = `${adulte(!pere)} ${e.nom}`;
     const lastLogin = e.lecture === 'actif' ? new Date(now - rand(0, 6) * 864e5) : e.lecture === 'moyen' ? new Date(now - rand(8, 28) * 864e5) : chance(0.5) ? null : new Date(now - rand(45, 160) * 864e5);
     parentsRows.push(mkUser(nomParent, `parent${parentsRows.length + 1}@${E.domaine}`, 'parent', { last_login: lastLogin }));
     parentIndex.push(parentsRows.length - 1);
@@ -214,12 +226,16 @@ async function genererEcole(client, E, idx, hashes, now) {
   parentIndex[iFrere] = demoParentIdx;
 
   const parentIds = await insertMany(client, 'users', parentsRows, true);
+  const rangClasse = new Map();
   const eleveRows = eleves.map((e, i) => {
     const classeId = e.classe ? e.classe.id : e.classeY1 ? e.classeY1.idY1 : null;
     const parent = parentsRows[parentIndex[i]];
+    const rang = (rangClasse.get(classeId) || 0) + 1;
+    rangClasse.set(classeId, rang);
+    e.groupe = `Groupe ${rang % 2 ? 1 : 2}`;
     return {
       school_id: sid, nom: e.nom, prenom: e.prenom, matricule: `${E.code.slice(0, 3).toUpperCase()}-${startYear(e.annee_entree)}-${String(i + 1).padStart(4, '0')}`,
-      naissance: e.naissance, genre: e.genre, ville: e.ville, classe_id: classeId, parent_id: parentIds[parentIndex[i]],
+      naissance: e.naissance, genre: e.genre, ville: e.ville, classe_id: classeId, groupe: classeId ? e.groupe : null, parent_id: parentIds[parentIndex[i]],
       parent_nom: parent.nom, parent_email: parent.email, parent_tel: parent.telephone,
       antecedents_medicaux: chance(0.08) ? pick(['Asthme léger', 'Allergie aux arachides', 'Port de lunettes', 'Diabète type 1 (suivi)']) : 'Aucun',
       annee_entree: e.annee_entree, annee_scolaire: e.annee, statut: e.statut, date_depart: e.date_depart || null, motif_depart: e.motif_depart || null
@@ -233,23 +249,18 @@ async function genererEcole(client, E, idx, hashes, now) {
   const [eleveUserId] = await insertMany(client, 'users', [mkUser(E.comptes.eleve, emailDemo(E, 'eleve'), 'eleve', { eleve_id: demoEleve.id, last_login: now })], true);
 
   /* --- Emplois du temps (année en cours, sans conflit) --- */
+  // Même algorithme que le bouton « Générer » de l'application : séances du programme, groupes de TP, aucun conflit
+  const matieresDb = MATIERES.map(m => ({ ...m, id: matiereId[m.nom], enseignant_id: m.specialiste ? speId[m.specialiste] : null }));
+  const sallesDb = sallesRows.map((s, i) => ({ ...s, id: salleIds[i] })).sort((a, b) => a.cap - b.cap);
+  const profsDb = new Map([...titulaires.map((u, i) => [titIds[i], { ...u, id: titIds[i] }]), ...specialistes.map((u, i) => [speIds[i], { ...u, id: speIds[i] }])]);
   const emplois = [];
-  const occSpe = {}; // créneaux déjà pris par chaque spécialiste
   for (const c of classes) {
-    const grille = [];
-    for (const j of JOURS) for (let s = 0; s < CRENEAUX.length; s++) grille.push([j, s]);
-    const libres = [...grille];
-    for (const m of MATIERES.filter(x => x.specialiste)) {
-      const pris = (occSpe[m.specialiste] ||= new Set());
-      const idx = libres.findIndex(([j, s]) => !pris.has(`${j}${s}`) && s !== 0);
-      const [j, s] = libres.splice(idx >= 0 ? idx : 0, 1)[0];
-      pris.add(`${j}${s}`);
-      emplois.push({ c, m, j, s, ens: speId[m.specialiste], salle: m.salle ? salleSpe[m.salle] : c.salle });
-    }
-    const restants = MATIERES.filter(x => !x.specialiste).flatMap(m => Array(m.slots).fill(m));
-    libres.forEach(([j, s], i) => { if (restants[i]) emplois.push({ c, m: restants[i], j, s, ens: c.tit, salle: c.salle }); });
+    const effectif = eleves.filter(e => e.classe === c && e.statut === 'inscrit').length;
+    const { creneaux, nonPlacees } = planifierClasse({ classe: { id: c.id, niveau: c.niveau, salle_id: c.salle, enseignant_titulaire_id: c.tit }, effectif, matieres: matieresDb, salles: sallesDb, profs: profsDb, emplois });
+    emplois.push(...creneaux);
+    if (nonPlacees.length) console.warn(`  ${E.code} ${c.niveau} ${c.section} : ${nonPlacees.join(' ; ')}`);
   }
-  await insertMany(client, 'emplois', emplois.map(x => ({ school_id: sid, classe_id: x.c.id, matiere_id: matiereId[x.m.nom], enseignant_id: x.ens, salle_id: x.salle, jour: x.j, debut: CRENEAUX[x.s][0], fin: CRENEAUX[x.s][1], annee_scolaire: Y2 })));
+  await insertMany(client, 'emplois', emplois.map(x => ({ school_id: sid, ...x, annee_scolaire: Y2 })));
 
   /* --- Notes : année précédente (T1–T3) et trimestre 1 de l'année en cours --- */
   const notes = [];
@@ -265,7 +276,8 @@ async function genererEcole(client, E, idx, hashes, now) {
       if (a === Y1 && e.annee === Y0) continue;
       for (const t of trims) {
         if (a === Y1 && e.date_depart && new Date(e.date_depart) < new Date(`${startYear(Y1) + (t === 1 ? 0 : 1)}-${t === 1 ? '12' : t === 2 ? '03' : '06'}-01`)) continue;
-        for (const m of MATIERES) {
+        const niveauAlors = NIVEAUX[Math.max(0, e.niveauIdx - (a === Y1 && e.annee === Y2 ? 1 : 0))];
+        for (const m of MATIERES.filter(x => concerne(x, niveauAlors))) {
           const nbCC = a === Y2 ? 2 : 2;
           for (let k = 0; k < nbCC; k++) notes.push({ school_id: sid, eleve_id: e.id, matiere_id: matiereId[m.nom], eval: 'Contrôle continu', trimestre: t, note: note(e, m, a, t, 'CC'), annee_scolaire: a });
           if (!(a === Y2 && chance(0.0))) notes.push({ school_id: sid, eleve_id: e.id, matiere_id: matiereId[m.nom], eval: 'Examen', trimestre: t, note: note(e, m, a, t, 'Examen'), annee_scolaire: a });
@@ -297,7 +309,15 @@ async function genererEcole(client, E, idx, hashes, now) {
     if (presentEn(e, Y1) && e.annee !== Y0) genAbs(e, Y1, new Date(`${startYear(Y1)}-09-15`), new Date(Math.min(new Date(`${startYear(Y1) + 1}-06-25`), e.date_depart ? new Date(e.date_depart) : Infinity)));
     if (e.annee === Y2) genAbs(e, Y2, new Date(`${startYear(Y2)}-09-15`), new Date(Math.min(now, e.date_depart ? new Date(e.date_depart) : Infinity)));
   }
-  await insertMany(client, 'absences', absences);
+  // Ni dimanche, ni vacances, ni double saisie
+  const vues = new Set();
+  const enVacances = (d, a) => { const y = startYear(a); return [[`${y}-10-26`, `${y}-11-01`], [`${y}-12-21`, `${y + 1}-01-03`], [`${y + 1}-03-22`, `${y + 1}-04-04`]].some(v => d >= v[0] && d <= v[1]); };
+  const coherentes = absences.filter(a => {
+    const k = `${a.eleve_id}|${a.date}|${a.type}`;
+    if (vues.has(k) || enVacances(a.date, a.annee_scolaire) || new Date(a.date).getUTCDay() === 0 || a.date > iso(now)) return false;
+    vues.add(k); return true;
+  });
+  await insertMany(client, 'absences', coherentes);
 
   /* --- Paiements --- */
   const paiements = [];
@@ -439,7 +459,7 @@ async function genererEcole(client, E, idx, hashes, now) {
   /* --- Devoirs et travaux rendus --- */
   const devoirs = [];
   for (const c of classes) {
-    const sujets = [['Mathématiques', 'Problèmes sur les fractions'], ['Français', 'Rédaction : mes vacances'], ['Arabe', 'Lecture et compréhension'], ['Éveil scientifique', 'Le cycle de l\'eau'], ['Mathématiques', 'Tables de multiplication'], ['Anglais', 'My family']];
+    const sujets = SUJETS[c.niveau];
     sujets.forEach(([mat, titre], k) => {
       const assign = new Date(startYear(Y2), 8, 20 + k * 10);
       const remise = new Date(assign.getTime() + 7 * 864e5);
@@ -447,6 +467,8 @@ async function genererEcole(client, E, idx, hashes, now) {
       devoirs.push({ c, mat, row: { school_id: sid, titre, desc_devoir: `Consignes : ${titre.toLowerCase()}. Travail à rendre sur feuille ou en photo.`, matiere_id: matiereId[mat], classe_id: c.id, enseignant_id: mat === 'Anglais' ? speId.Anglais : c.tit, date_assignation: iso(assign), date_remise: iso(remise), bareme: 20, corrige: remise < now - 3 * 864e5 ? 'Corrigé détaillé disponible en classe et ci-joint.' : null, annee_scolaire: Y2 } });
     });
   }
+  const supports = classes.flatMap(c => SUPPORTS[c.niveau].map(([mat, type, chapitre, titre, contenu], k) => ({ school_id: sid, type, chapitre, titre, contenu, fichier: null, lien: null, trimestre: 1, matiere_id: matiereId[mat], classe_id: c.id, enseignant_id: SPECIALISTES.includes(mat) ? speId[mat] : c.tit, annee_scolaire: Y2, created_at: new Date(Math.min(now, new Date(startYear(Y2), 8, 18 + k * 6))) })));
+  await insertMany(client, 'supports', supports);
   const devoirIds = await insertMany(client, 'devoirs', devoirs.map(d => d.row), true);
   const rendus = [];
   devoirs.forEach((d, k) => {
@@ -478,8 +500,9 @@ async function genererEcole(client, E, idx, hashes, now) {
   for (let k = 0; k < randInt(5, 9); k++) {
     const genre = chance(0.5) ? 'F' : 'M';
     const nom = pick(NOMS);
-    pre.push({ school_id: sid, nom, prenom: pick(genre === 'F' ? PRENOMS_F : PRENOMS_M), naissance: iso(new Date(startYear(Y2) - 6, randInt(0, 11), randInt(1, 28))), genre, niveau_demande: weighted([['CP', 60], ['CE1', 15], ['CE2', 10], ['CM1', 10], ['CM2', 5]]),
-      parent_nom: `${chance(0.5) ? 'M.' : 'Mme'} ${pick(PRENOMS_ADULTES)} ${nom}`, parent_email: `famille.${nom.toLowerCase().replace(/\s/g, '')}${k}@exemple-demo.tn`, parent_tel: `+216 ${randInt(20, 99)} ${randInt(100, 999)} ${randInt(100, 999)}`,
+    const niveau = weighted([['CP', 60], ['CE1', 15], ['CE2', 10], ['CM1', 10], ['CM2', 5]]);
+    pre.push({ school_id: sid, nom, prenom: pick(genre === 'F' ? PRENOMS_F : PRENOMS_M), naissance: iso(new Date(startYear(Y2) - 6 - NIVEAUX.indexOf(niveau), randInt(0, 11), randInt(1, 28))), genre, niveau_demande: niveau,
+      parent_nom: `${adulte(chance(0.5))} ${nom}`, parent_email: `famille.${nom.toLowerCase().replace(/\s/g, '')}${k}@exemple-demo.tn`, parent_tel: `+216 ${randInt(20, 99)} ${randInt(100, 999)} ${randInt(100, 999)}`,
       ville: weighted(E.villes), statut: k < 4 ? 'en_attente' : pick(['validee', 'rejetee']), annee_scolaire: Y2, created_at: dateEntre(new Date(`${startYear(Y2)}-06-01`), now) });
   }
   await insertMany(client, 'preinscriptions', pre);

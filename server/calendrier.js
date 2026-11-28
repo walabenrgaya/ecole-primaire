@@ -9,6 +9,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import pool from './db.js';
 import { AN } from './config.js';
+import { concerne } from './lib/programme.js';
 
 const MIGRATIONS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../database/migrations');
 
@@ -80,7 +81,7 @@ export async function genererCalendrier(schoolId, client = pool, annee = AN) {
   classes.forEach((c, ci) => {
     for (const [mi, nom] of PRINCIPALES.entries()) {
       const m = mat(nom);
-      if (!m) continue;
+      if (!m || !concerne(m, c.niveau)) continue;
       // Créneau habituel de la matière pour cette classe (contrôle passé pendant le cours)
       const cr = emplois.filter(e => e.classe_id === c.id && e.matiere_id === m.id).sort((a, b) => JOURS.indexOf(a.jour) - JOURS.indexOf(b.jour))[0];
       const ens = cr?.enseignant_id || m.enseignant_id || c.enseignant_titulaire_id;

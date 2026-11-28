@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Save } from 'lucide-react';
 import { useApp, useFetch, PageHead, Card, Seg, Loading, Empty, Badge, ErrorBox } from '../ui/core.jsx';
 import { post, put, del } from '../lib/api.js';
-import { NIVEAUX, note, moyenneTone } from '../lib/format.js';
+import { NIVEAUX, note, moyenneTone, concerne } from '../lib/format.js';
 
 /**
  * Saisie des notes par classe / matière / trimestre (grille), avec moyenne
@@ -30,10 +30,12 @@ export default function Notes() {
     return cs;
   }, [classes.data, emplois.data, user]);
   const mesMatieres = useMemo(() => {
-    if (user.role !== 'enseignant') return matieres.data || [];
+    const niveau = (classes.data || []).find(c => String(c.id) === String(classe))?.niveau;
+    const auProgramme = (matieres.data || []).filter(m => concerne(m, niveau));
+    if (user.role !== 'enseignant') return auProgramme;
     const ids = new Set((emplois.data || []).filter(e => String(e.enseignant_id) === user.id && (!classe || String(e.classe_id) === String(classe))).map(e => e.matiere_id));
-    return (matieres.data || []).filter(m => ids.has(m.id));
-  }, [matieres.data, emplois.data, user, classe]);
+    return auProgramme.filter(m => ids.has(m.id));
+  }, [matieres.data, classes.data, emplois.data, user, classe]);
 
   useEffect(() => { if (!classe && mesClasses[0]) setClasse(String(mesClasses[0].id)); }, [mesClasses, classe]);
   useEffect(() => { if (mesMatieres.length && !mesMatieres.some(m => String(m.id) === String(matiere))) setMatiere(String(mesMatieres[0].id)); }, [mesMatieres, matiere]);

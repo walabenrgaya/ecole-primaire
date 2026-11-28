@@ -43,11 +43,17 @@ export function FormFields({ fields, data, setData, refs }) {
             {f.options.map(o => typeof o === 'string' ? <option key={o} value={o}>{o}</option> : <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>;
         } else if (f.ref) {
-          const opts = (refs[f.ref] || []).filter(f.filter || (() => true));
+          const opts = (refs[f.ref] || []).filter(o => !f.filter || f.filter(o, data, refs));
           input = <select value={v ?? ''} onChange={e => set(f.key, e.target.value ? +e.target.value : null)} required={f.required}>
             <option value="">{f.required ? 'Sélectionner…' : '—'}</option>
             {opts.map(o => <option key={o.id} value={o.id}>{f.label_of(o)}</option>)}
           </select>;
+        } else if (f.type === 'multi') {
+          // Choix multiple enregistré « a,b,c » ; aucun ou tous cochés = « Tous »
+          const tous = !v || v === 'Tous';
+          const choisis = tous ? f.options : String(v).split(',');
+          const bascule = o => { const l = choisis.includes(o) ? choisis.filter(x => x !== o) : f.options.filter(x => x === o || choisis.includes(x)); set(f.key, !l.length || l.length === f.options.length ? 'Tous' : l.join(',')); };
+          input = <div className="row" style={{ gap: 14, minHeight: 40, alignItems: 'center' }}>{f.options.map(o => <label key={o} className="checkbox"><input type="checkbox" checked={choisis.includes(o)} onChange={() => bascule(o)} />{o}</label>)}</div>;
         } else if (f.type === 'textarea') {
           input = <textarea value={v} onChange={e => set(f.key, e.target.value)} required={f.required} />;
         } else if (f.type === 'file') {
@@ -56,8 +62,10 @@ export function FormFields({ fields, data, setData, refs }) {
           input = <label className="checkbox"><input type="checkbox" checked={!!data[f.key]} onChange={e => set(f.key, e.target.checked)} />{f.checkLabel || 'Oui'}</label>;
         } else {
           input = <input type={f.type || 'text'} value={f.type === 'date' ? isoDate(v) : v} step={f.step} min={f.min} max={f.max}
+            list={f.suggestions ? `liste-${f.key}` : undefined} placeholder={f.placeholder}
             onChange={e => set(f.key, f.type === 'number' ? (e.target.value === '' ? '' : +e.target.value) : e.target.value)} required={f.required} />;
         }
+        if (f.suggestions) input = <>{input}<datalist id={`liste-${f.key}`}>{f.suggestions.map(x => <option key={x} value={x} />)}</datalist></>;
         return <Field key={f.key} label={f.label} required={f.required} help={f.help} full={f.full || f.type === 'textarea'}>{input}</Field>;
       })}
     </div>
@@ -68,7 +76,7 @@ export function FormFields({ fields, data, setData, refs }) {
  * Page CRUD générique.
  * props : entity, title, fields, columns, canWrite, query, defaults, extraActions, onSaved
  */
-export function CrudTable({ entity, label, fields, columns, canWrite, canCreate = canWrite, query = "", defaults = {}, extraActions, toolbar, filters, initialSort, transformOut, reloadKey }) {
+export function CrudTable({ entity, label, fields, columns, canWrite, canCreate = !!canWrite, query = "", defaults = {}, extraActions, toolbar, filters, initialSort, transformOut, reloadKey }) {
   const { toast, confirm } = useApp();
   const list = useFetch(`/${entity}${query}`);
   const refs = useRefs(fields);
@@ -76,6 +84,7 @@ export function CrudTable({ entity, label, fields, columns, canWrite, canCreate 
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
 
+  const peut = row => (typeof canWrite === 'function' ? canWrite(row) : canWrite);
   const open = row => {
     setError(null);
     const base = row ? { ...row } : { ...defaults };
@@ -141,8 +150,8 @@ export function CrudTable({ entity, label, fields, columns, canWrite, canCreate 
         actions={canWrite || extraActions ? row => (
           <div className="row" style={{ justifyContent: 'flex-end', flexWrap: 'nowrap', gap: 4 }}>
             {extraActions?.(row, list.reload)}
-            {canWrite && <button className="btn sm ghost icon" title="Modifier" aria-label="Modifier" onClick={() => open(row)}><Pencil size={15} /></button>}
-            {canWrite && <button className="btn sm ghost icon danger" title="Supprimer" aria-label="Supprimer" onClick={() => remove(row)}><Trash2 size={15} /></button>}
+            {peut(row) && <button className="btn sm ghost icon" title="Modifier" aria-label="Modifier" onClick={() => open(row)}><Pencil size={15} /></button>}
+            {peut(row) && <button className="btn sm ghost icon danger" title="Supprimer" aria-label="Supprimer" onClick={() => remove(row)}><Trash2 size={15} /></button>}
           </div>
         ) : undefined}
       />

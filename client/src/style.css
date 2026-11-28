@@ -332,17 +332,20 @@ table.data td.num, table.data th.num { text-align: right; }
 .toast.success svg { color: #5fd6c7; }
 
 /* -------------------------- Emploi du temps ------------------------ */
-.timetable { display: grid; grid-template-columns: 90px repeat(5, minmax(120px, 1fr)); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: var(--surface); }
+.timetable { display: grid; grid-template-columns: 90px repeat(6, minmax(120px, 1fr)); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: var(--surface); }
 .timetable .h { background: var(--surface-2); font-weight: 800; font-size: 12px; text-transform: uppercase; letter-spacing: .5px; color: var(--text-3); padding: 10px; text-align: center; border-bottom: 1px solid var(--border); }
 .timetable .t { padding: 10px; font-size: 12px; font-weight: 700; color: var(--text-3); border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); background: var(--surface-2); display: flex; flex-direction: column; justify-content: center; }
 .timetable .c { padding: 6px; border-bottom: 1px solid var(--border); border-right: 1px solid var(--border); min-height: 78px; }
 .slot { height: 100%; border-radius: 8px; padding: 8px 9px; font-size: 12px; border-left: 3px solid var(--c); background: color-mix(in srgb, var(--c) 10%, var(--surface)); cursor: default; }
+.slot + .slot { margin-top: 5px; }
+.timetable .c:has(.slot + .slot) .slot { height: auto; }
+.slot .type { float: right; font-size: 10.5px; font-weight: 800; padding: 1px 6px; border-radius: 6px; color: var(--text); background: color-mix(in srgb, var(--c) 24%, var(--surface)); }
 .slot b { display: block; font-size: 12.5px; color: var(--text); }
 .slot span { color: var(--text-2); display: block; }
 .slot.clickable { cursor: pointer; }
 .slot.clickable:hover { background: color-mix(in srgb, var(--c) 18%, var(--surface)); }
-.slot-empty { height: 100%; min-height: 64px; border-radius: 8px; border: 1px dashed var(--border); display: grid; place-items: center; color: var(--text-3); cursor: pointer; opacity: 0; transition: opacity .12s; }
-.c:hover .slot-empty { opacity: 1; }
+.slot-empty { height: 100%; min-height: 64px; border-radius: 8px; border: 1px dashed var(--border); display: grid; place-items: center; color: var(--text-3); cursor: pointer; opacity: .55; transition: opacity .12s, color .12s, border-color .12s; }
+.slot-empty:hover { opacity: 1; color: var(--accent-text); border-color: var(--accent); }
 
 /* ---------------------------- Messagerie --------------------------- */
 .mail { display: grid; grid-template-columns: 360px 1fr; min-height: 560px; }

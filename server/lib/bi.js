@@ -6,6 +6,7 @@
 import { AN } from '../config.js';
 import { all, one } from './http.js';
 import { calculMoyennes } from './metier.js';
+import { concerne } from './programme.js';
 
 /* ----------------------------- Outils ------------------------------- */
 export const anneePrec = (a, n = 1) => { const y = +a.slice(0, 4) - n; return `${y}-${y + 1}`; };
@@ -122,7 +123,7 @@ function moyennes(d, annee = AN, trimestre = null) {
   const out = new Map();
   const byNiveau = groupBy(elevesIds.map(id => d.eleves.find(e => e.id === id)).filter(Boolean), e => d.niveauOf(e) || 'Tous');
   for (const [niv, els] of Object.entries(byNiveau)) {
-    const mats = d.matieres.filter(m => m.niveau === niv || m.niveau === 'Tous');
+    const mats = d.matieres.filter(m => concerne(m, niv));
     const res = calculMoyennes(els, mats, notes.filter(n => els.some(e => e.id === n.eleve_id)), trimestre);
     for (const [id, v] of res) out.set(id, v);
   }
@@ -376,7 +377,7 @@ export function inscriptions(d) {
   const eligibles = effPrev.filter(e => !sortantsCM2.includes(e));
   const reinscrits = eligibles.filter(e => e.statut === 'inscrit' && e.annee_scolaire === AN);
   const nouveaux = d.inscrits.filter(e => e.annee_entree === AN);
-  const departsAnnee = a => d.eleves.filter(e => e.date_depart && e.date_depart >= debutAnnee(a) && new Date(e.date_depart) <= new Date(`${a.slice(5, 9)}-08-31`) && !finCycle(e));
+  const departsAnnee = a => d.eleves.filter(e => e.date_depart && new Date(e.date_depart) >= debutAnnee(a) && new Date(e.date_depart) <= new Date(`${a.slice(5, 9)}-08-31`) && !finCycle(e));
   const tauxRenouv = pct(reinscrits.length, eligibles.length);
 
   const historique = annees(d).map(a => ({
@@ -450,7 +451,7 @@ export function communication(d, now = new Date()) {
 
 /* ======= 8. Emplois du temps & utilisation des ressources ============ */
 export function ressources(d) {
-  const CRENEAUX_SEMAINE = 5 * 4 * 1.5; // 5 jours × 4 créneaux de 1h30
+  const CRENEAUX_SEMAINE = 22 * 1.5; // 4 créneaux de 1h30 du lundi au vendredi, 2 le samedi
   const salles = d.salles.map(s => {
     const cr = d.emplois.filter(e => e.salle_id === s.id);
     const h = sum(cr.map(heures));

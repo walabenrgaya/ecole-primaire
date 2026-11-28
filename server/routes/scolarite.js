@@ -9,6 +9,7 @@ import { notify, autoMessage, sendEmail } from '../lib/notify.js';
 import { situationEleve, bulletin } from '../lib/metier.js';
 import { recuPdf, bulletinPdf } from '../lib/pdf.js';
 import { checkCapacite } from '../lib/crud.js';
+import { verifierPaiement, controlerLogique, verifierAge, aujourdhui } from '../lib/logique.js';
 import { teacherClassIds, eleveIdOf } from '../lib/scope.js';
 import { upload } from './core.js';
 import { persistUpload, putFile, pdfBuffer, nextcloud } from '../lib/storage.js';
@@ -149,10 +150,12 @@ r.post('/absences/:id/valider', auth, only('admin', 'enseignant', 'directeur'), 
 /* ========================= Pré-inscriptions ========================== */
 r.post('/preinscriptions', optionalAuth, wrap(async (req, res) => {
   const b = req.body;
+  if (!b.naissance) fail(400, 'Date de naissance obligatoire');
   if (!b.nom || !b.prenom || !b.parent_nom || !b.parent_email || !b.niveau_demande) fail(400, 'Champs obligatoires : nom, prénom, niveau, nom et e-mail du parent');
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(b.parent_email)) fail(400, 'Adresse e-mail invalide');
+  verifierAge(b.naissance, b.niveau_demande);
   const sid = toId(b.school_id);
-  const school = sid && await one(`SELECT id FROM schools WHERE id = $1 AND status <> 'suspended'`, [sid]);
+  const school = sid && await one(`SELECT id FROM schools WHERE id = $1 AND status IN ('active', 'trial')`, [sid]);
   if (!school) fail(400, 'Établissement invalide');
   const { rows: [p] } = await pool.query(
     `INSERT INTO preinscriptions (school_id, nom, prenom, naissance, genre, niveau_demande, parent_nom, parent_email, parent_tel, adresse, ville, antecedents_medicaux, annee_scolaire)
@@ -183,6 +186,9 @@ r.post('/preinscriptions/:id/valider', auth, only('admin', 'comptable'), needSch
     await checkCapacite(classeId);
   }
 
+  // Mêmes règles que pour un dossier saisi par le secrétariat (âge, doublon, groupe de TD)
+  const dossier = { nom: p.nom, prenom: p.prenom, naissance: p.naissance, classe_id: classeId, parent_email: p.parent_email };
+  await controlerLogique('eleves', dossier, null, req.u.schoolId);
   const client = await pool.connect();
   let motDePasse = null;
   try {
@@ -196,9 +202,9 @@ r.post('/preinscriptions/:id/valider', auth, only('admin', 'comptable'), needSch
         [req.u.schoolId, p.parent_nom, p.parent_email, await bcrypt.hash(motDePasse, 10), p.parent_tel])).rows[0];
     }
     const eleve = (await client.query(
-      `INSERT INTO eleves (school_id, nom, prenom, matricule, naissance, genre, ville, classe_id, parent_id, parent_nom, parent_email, parent_tel, antecedents_medicaux, annee_entree, annee_scolaire)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$14) RETURNING *`,
-      [req.u.schoolId, p.nom, p.prenom, `EL-${Date.now().toString(36).toUpperCase()}`, p.naissance || '2019-01-01', p.genre, p.ville, classeId, parent.id, p.parent_nom, p.parent_email, p.parent_tel, p.antecedents_medicaux, AN])).rows[0];
+      `INSERT INTO eleves (school_id, nom, prenom, matricule, naissance, genre, ville, classe_id, parent_id, parent_nom, parent_email, parent_tel, antecedents_medicaux, annee_entree, annee_scolaire, groupe)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$14,$15) RETURNING *`,
+      [req.u.schoolId, p.nom, p.prenom, `EL-${Date.now().toString(36).toUpperCase()}`, p.naissance, p.genre, p.ville, classeId, parent.id, p.parent_nom, p.parent_email, p.parent_tel, p.antecedents_medicaux, AN, dossier.groupe])).rows[0];
     await client.query(`UPDATE preinscriptions SET statut = 'validee', eleve_cree_id = $1 WHERE id = $2`, [eleve.id, p.id]);
     await client.query('COMMIT');
     await audit(req.u, 'Validation pré-inscription', { entite: 'preinscriptions', entiteId: p.id, apres: { eleve: eleve.id, classe: classeId } });
@@ -243,7 +249,8 @@ r.post('/paiements', auth, only('admin', 'comptable'), needSchool, wrap(async (r
   if (!(montant > 0)) fail(400, 'Le montant doit être positif');
   const modes = ['Espèces', 'Virement', 'Mobile money', 'Chèque'];
   if (!modes.includes(b.mode)) fail(400, 'Mode de paiement invalide');
-  const date = b.date || new Date().toISOString().slice(0, 10);
+  const date = b.date || aujourdhui();
+  await verifierPaiement({ eleve_id: eleve.id, montant, date });
   const { rows: [p] } = await pool.query(
     `INSERT INTO paiements (school_id, eleve_id, montant, mode, type, recu_num, date, annee_scolaire) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
     [req.u.schoolId, eleve.id, montant, b.mode, b.type || 'Scolarité', await nextRecu(req.u.schoolId, AN), date, AN]);
@@ -419,10 +426,14 @@ r.post('/import/eleves', auth, only('admin'), needSchool, express.text({ type: '
     try {
       if (!l.nom || !l.prenom || !l.naissance) throw new Error('nom, prénom et naissance obligatoires');
       const classe = classes.find(c => c.l.toLowerCase() === String(l.classe || '').toLowerCase());
+      if (l.classe && !classe) throw new Error(`classe inconnue : ${l.classe}`);
+      if (classe) await checkCapacite(classe.id);
+      const d = { nom: l.nom, prenom: l.prenom, naissance: l.naissance, classe_id: classe?.id || null, parent_email: l.parent_email || null };
+      await controlerLogique('eleves', d, null, req.u.schoolId);
       await pool.query(
-        `INSERT INTO eleves (school_id, matricule, nom, prenom, naissance, genre, ville, classe_id, parent_nom, parent_email, parent_tel, antecedents_medicaux, annee_entree, annee_scolaire)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
-        [req.u.schoolId, l.matricule || `EL-${Date.now().toString(36).toUpperCase()}${i}`, l.nom, l.prenom, l.naissance, l.genre === 'F' ? 'F' : 'M', l.ville || null, classe?.id || null, l.parent_nom || null, l.parent_email || null, l.parent_tel || null, l.antecedents_medicaux || 'Aucun', l.annee_entree || AN, AN]);
+        `INSERT INTO eleves (school_id, matricule, nom, prenom, naissance, genre, ville, classe_id, parent_nom, parent_email, parent_tel, antecedents_medicaux, annee_entree, annee_scolaire, groupe)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+        [req.u.schoolId, l.matricule || `EL-${Date.now().toString(36).toUpperCase()}${i}`, l.nom, l.prenom, l.naissance, l.genre === 'F' ? 'F' : 'M', l.ville || null, classe?.id || null, l.parent_nom || null, l.parent_email || null, l.parent_tel || null, l.antecedents_medicaux || 'Aucun', l.annee_entree || AN, AN, d.groupe || null]);
       crees++;
     } catch (e) {
       erreurs.push({ ligne: i + 2, erreur: e.message });

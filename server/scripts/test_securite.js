@@ -145,13 +145,17 @@ const noteBody = m => ({ eleve_id: eleveCours.id, matiere_id: m, eval: 'Contrôl
 check('l\'administrateur ne peut pas attribuer de note', (await call(tok.admin, 'POST', '/notes', noteBody(cours.matiere_id))).status === 403);
 check('le directeur ne peut pas attribuer de note', (await call(tok.directeur, 'POST', '/notes', noteBody(cours.matiere_id))).status === 403);
 check('le super-admin (éditeur) ne peut pas attribuer de note', (await call(tok.super, 'POST', '/notes', noteBody(cours.matiere_id), { 'x-school-id': '1' })).status === 403);
+// Deux contrôles continus au maximum : libère une place si la démonstration les a déjà
+const ancienCC = (await call(tok.enseignant, 'GET', `/notes?eleve_id=${eleveCours.id}&matiere_id=${cours.matiere_id}&trimestre=1`)).data.filter(n => n.eval === 'Contrôle continu' && n.eleve_id === eleveCours.id && n.matiere_id === cours.matiere_id);
+if (ancienCC.length >= 2) await call(tok.enseignant, 'DELETE', `/notes/${ancienCC[0].id}`);
 const noteOk = await call(tok.enseignant, 'POST', '/notes', noteBody(cours.matiere_id));
 check('l\'enseignant note dans sa matière', noteOk.status === 201, JSON.stringify(noteOk.data));
 if (matiereNonEnseignee) check('l\'enseignant ne note pas une matière qu\'il n\'enseigne pas', (await call(tok.enseignant, 'POST', '/notes', noteBody(matiereNonEnseignee.id))).status === 403);
 if (noteOk.data?.id) {
   check('l\'enseignant modifie sa note', (await call(tok.enseignant, 'PUT', `/notes/${noteOk.data.id}`, { note: 13 })).status === 200);
   check('l\'administrateur ne modifie pas la note', (await call(tok.admin, 'PUT', `/notes/${noteOk.data.id}`, { note: 20 })).status === 403);
-  await call(tok.enseignant, 'DELETE', `/notes/${noteOk.data.id}`);
+  if (ancienCC.length >= 2) await call(tok.enseignant, 'PUT', `/notes/${noteOk.data.id}`, { note: +ancienCC[0].note });
+  else await call(tok.enseignant, 'DELETE', `/notes/${noteOk.data.id}`);
 }
 const ancienne = (await call(tok.directeur, 'GET', `/notes?annee=2025-2026&eleve_id=${eleveCours.id}`)).data.find(n => n.matiere_id === cours.matiere_id);
 if (ancienne) check('les notes de l\'année précédente sont archivées', (await call(tok.enseignant, 'PUT', `/notes/${ancienne.id}`, { note: 20 })).status === 409);
